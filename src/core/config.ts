@@ -11,6 +11,8 @@ export interface AhkMcpConfig {
   autoDetectedPaths?: string[];
   lastEditedFile?: string;
   lastEditedAt?: string;
+  ahkPath?: string;
+  vscodeWorkspace?: string;
 }
 
 export interface PrioritizedFileSearchOptions {
@@ -72,6 +74,14 @@ export function saveConfig(cfg: AhkMcpConfig): void {
     logger.error('Failed to save config:', err);
     throw err;
   }
+}
+
+export function getAhkPath(): string | undefined {
+  return loadConfig().ahkPath;
+}
+
+export function getVscodeWorkspace(): string | undefined {
+  return loadConfig().vscodeWorkspace;
 }
 
 export function normalizeDir(input?: string): string | undefined {
@@ -271,9 +281,7 @@ function getPrimaryScriptDirectories(overrideScriptDir?: string): string[] {
   return directories;
 }
 
-export function getPrioritizedFileSearchDirs(
-  options: PrioritizedFileSearchOptions = {}
-): string[] {
+export function getPrioritizedFileSearchDirs(options: PrioritizedFileSearchOptions = {}): string[] {
   const cfg = loadConfig();
   const prioritized: string[] = [];
   const primaryDirs = getPrimaryScriptDirectories(options.scriptDir);

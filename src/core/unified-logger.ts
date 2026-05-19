@@ -11,7 +11,10 @@
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+
+const _appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -272,7 +275,7 @@ export class UnifiedLogger {
       enabled?: boolean;
     } = {}
   ) {
-    const logDir = options.logDir || path.join(process.cwd(), 'logs');
+    const logDir = options.logDir || path.join(_appData, 'ahk-mcp', 'logs');
     const logFile = options.logFile || 'unified.log';
     this.logPath = path.join(logDir, logFile);
     this.maxSize = options.maxSize || 1024 * 1024; // 1MB default

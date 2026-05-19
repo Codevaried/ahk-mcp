@@ -48,7 +48,8 @@ export function generateInputSchema(schema: ZodTypeAny, name?: string): Record<s
 export function createToolDefinition(
   name: string,
   description: string,
-  schema: ZodTypeAny
+  schema: ZodTypeAny,
+  _options?: { outputSchema?: unknown }
 ): {
   name: string;
   description: string;

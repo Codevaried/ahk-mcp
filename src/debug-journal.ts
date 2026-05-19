@@ -1,7 +1,9 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
-const LOG_DIR = path.resolve(process.cwd(), 'logs');
+const _appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+const LOG_DIR = path.join(_appData, 'ahk-mcp', 'logs');
 const LOG_FILE = path.join(LOG_DIR, 'mcp-debug.log');
 const MAX_LOG_BYTES = 512 * 1024; // 512 KB cap before trimming
 const HEADER =

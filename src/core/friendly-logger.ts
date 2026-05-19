@@ -1,5 +1,8 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+
+const _appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
 
 export enum LogCategory {
   RUN = '[EXEC]',
@@ -18,7 +21,7 @@ export class FriendlyLogger {
 
   private constructor() {
     // Ensure logs directory exists
-    const logDir = path.join(process.cwd(), 'logs');
+    const logDir = path.join(_appData, 'ahk-mcp', 'logs');
     if (!fs.existsSync(logDir)) {
       fs.mkdirSync(logDir, { recursive: true });
     }
