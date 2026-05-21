@@ -12,6 +12,26 @@
       "discovered": "2026-05-21",
       "context": "Refactor AutoKey 2.0.0 — hotstrings personales en personal.local.ahk devolvían texto literal en lugar de ejecutar Send()",
       "tags": ["hotstring", "block", "send", "syntax", "inline"]
+    },
+    {
+      "id": "whkeyboardll-hook-se-desincroniza-con-procesos-abiertos-dura",
+      "category": "hotstring",
+      "severity": "medium",
+      "summary": "WH_KEYBOARD_LL hook se desincroniza con procesos abiertos durante Reload()",
+      "rule": "Cuando AHK hace Reload(), hay un instante en que el hook de teclado (WH_KEYBOARD_LL) se desinstala y se reinstala. Los procesos que estaban activos durante ese ciclo pueden quedar desincronizados: sus hilos de input no reciben correctamente el nuevo hook, por lo que hotstrings y hotkeys dejan de funcionar en esas ventanas específicas. Los procesos abiertos después de un AHK limpio funcionan perfectamente. Workaround: cerrar y reabrir la ventana problemática, o reiniciar AHK completamente (no Reload). Reproducible en Notepad clásico (ahk_class Notepad, Windows 10 Pro) pero puede afectar a cualquier aplicación. Es pre-existente y no específico de ninguna versión del script.",
+      "bad": "; El usuario tiene Notepad abierto y hace Ctrl+S (Reload) varias veces.\n; Tras los reloads, el Notepad original deja de recibir hotstrings.\n; Causa: el hilo de input de Notepad quedó desincronizado con el nuevo hook.\nReload()  ; desinstala hook → reinstala hook → Notepad antiguo queda fuera",
+      "good": "; Workaround: cerrar y reabrir la ventana afectada tras un reinicio limpio de AHK.\n; En producción (script en Startup, sin reloads frecuentes) este issue no ocurre.\n; Durante desarrollo, si hotstrings dejan de funcionar en una app:\n;   1. Cierra y abre de nuevo esa ventana, O\n;   2. Cierra AHK completamente y ejecútalo de nuevo (no Reload)",
+      "discovered": "2026-05-21",
+      "context": "Remasterización AutoKey 2.0.0 - Fase 8. Usuario detectó que hotstrings no funcionaban en Notepad (ahk_class Notepad, Windows 10 Pro 10.0.19045) pero sí en VS Code y Chrome. Reproducible en original y en versión remasterizada. Se resolvía cerrando y reabriendo Notepad tras un reinicio limpio del script.",
+      "tags": [
+        "hook",
+        "reload",
+        "notepad",
+        "hotstring",
+        "keyboard",
+        "WH_KEYBOARD_LL",
+        "windows10"
+      ]
     }
   ]
 }

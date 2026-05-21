@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 import { safeParse } from '../core/validation-middleware.js';
 import type { McpToolResponse } from '../types/mcp-types.js';
 
@@ -107,9 +108,8 @@ function toKebabId(text: string): string {
 }
 
 function getLessonsPath(): string {
-  const currentFile = new URL(import.meta.url).pathname;
-  const distOrSrc = path.dirname(currentFile);
-  const toolsDir = distOrSrc;
+  const currentFile = fileURLToPath(import.meta.url);
+  const toolsDir = path.dirname(currentFile);
   const srcOrDist = path.dirname(toolsDir);
   const projectRoot = path.dirname(srcOrDist);
   return path.join(projectRoot, 'data', 'lessons.json');
