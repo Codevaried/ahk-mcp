@@ -23,10 +23,13 @@
       "mcp__ahk__AHK_Smart_Orchestrator",
       "mcp__ahk__AHK_Config",
       "mcp__ahk__AHK_Library_Search",
-      "mcp__ahk__AHK_Cloud_Validate"
+      "mcp__ahk__AHK_Cloud_Validate",
+      "WebSearch",
+      "mcp__ahk__AHK_Lint",
+      "mcp__ahk__AHK_Lesson_Save"
     ],
     "deny": [],
-    "defaultMode": "default"
+    "defaultMode": "acceptEdits"
   },
   "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": ["ahk"]
