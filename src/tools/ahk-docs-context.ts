@@ -5,6 +5,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { safeParse } from '../core/validation-middleware.js';
 import { AhkCompiler } from '../compiler/ahk-compiler.js';
+import { getHighSeverityLessonsText } from './ahk-lessons-get.js';
 
 export const AhkContextInjectorArgsSchema = z.object({
   userPrompt: z.string().min(1, 'User prompt is required'),
@@ -419,6 +420,16 @@ export class AhkContextInjectorTool {
 
       // Generate enhanced context injection
       let finalText = '';
+
+      // Auto-inject high-severity AHK v2 lessons (persisted across sessions)
+      try {
+        const lessonsText = await getHighSeverityLessonsText();
+        if (lessonsText) {
+          finalText += lessonsText + '\n\n---\n\n';
+        }
+      } catch (e) {
+        logger.debug('Could not load AHK lessons:', e);
+      }
 
       // Check for file path detection
       const hasFilePath = this.detectFilePath(combinedText);

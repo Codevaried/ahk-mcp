@@ -64,6 +64,8 @@ import { AhkWorkflowAnalyzeFixRunTool } from './tools/ahk-workflow-analyze-fix-r
 import { AhkThqbyDocumentSymbolsTool } from './tools/ahk-thqby-document-symbols.js';
 import { AhkCloudValidateTool } from './tools/ahk-cloud-validate.js';
 import { AhkDebugDBGpTool } from './tools/ahk-debug-dbgp.js';
+import { AhkLessonSaveTool } from './tools/ahk-lesson-save.js';
+import { AhkLessonsGetTool } from './tools/ahk-lessons-get.js';
 import { autoDetect, getActiveFilePath } from './core/active-file.js';
 import { toolSettings } from './core/tool-settings.js';
 import { configManager } from './core/path-converter-config.js';
@@ -134,6 +136,8 @@ export class AutoHotkeyMcpServer {
   public ahkLintToolInstance: AhkLintTool;
   public ahkCloudValidateToolInstance: AhkCloudValidateTool;
   public ahkDebugDBGpToolInstance: AhkDebugDBGpTool;
+  public ahkLessonSaveToolInstance: AhkLessonSaveTool;
+  public ahkLessonsGetToolInstance: AhkLessonsGetTool;
 
   constructor() {
     // Initialize tool instances
@@ -172,6 +176,8 @@ export class AutoHotkeyMcpServer {
     this.ahkLintToolInstance = new AhkLintTool();
     this.ahkCloudValidateToolInstance = new AhkCloudValidateTool();
     this.ahkDebugDBGpToolInstance = new AhkDebugDBGpTool();
+    this.ahkLessonSaveToolInstance = new AhkLessonSaveTool();
+    this.ahkLessonsGetToolInstance = new AhkLessonsGetTool();
 
     this.toolRegistry = new ToolRegistry(this);
     this.taskManager = new TaskManager();
@@ -1301,7 +1307,9 @@ F12::hkManager.ToggleHotkey("F1", (*) => MsgBox("F1 pressed!"), "Example hotkey"
 
   private rankCompletionCandidates(candidates: string[], prefix: string): string[] {
     const normalizedPrefix = prefix.trim().toLowerCase();
-    const uniqueCandidates = Array.from(new Set(candidates.map(value => value.trim()).filter(Boolean)));
+    const uniqueCandidates = Array.from(
+      new Set(candidates.map(value => value.trim()).filter(Boolean))
+    );
 
     if (!normalizedPrefix) {
       return uniqueCandidates.sort((a, b) => a.localeCompare(b));
@@ -1871,10 +1879,7 @@ F12::hkManager.ToggleHotkey("F1", (*) => MsgBox("F1 pressed!"), "Example hotkey"
 
     const activeSessions = new Map<string, SessionEntry>();
     const maxSessions = this.getPositiveIntEnv('AHK_MCP_MAX_SESSIONS', 100);
-    const sessionTimeoutMs = this.getPositiveIntEnv(
-      'AHK_MCP_SESSION_TIMEOUT_MS',
-      30 * 60 * 1000
-    );
+    const sessionTimeoutMs = this.getPositiveIntEnv('AHK_MCP_SESSION_TIMEOUT_MS', 30 * 60 * 1000);
     const cleanupIntervalMs = this.getPositiveIntEnv(
       'AHK_MCP_SESSION_CLEANUP_INTERVAL_MS',
       5 * 60 * 1000
@@ -2034,7 +2039,11 @@ F12::hkManager.ToggleHotkey("F1", (*) => MsgBox("F1 pressed!"), "Example hotkey"
             });
           },
           onsessionclosed: async closedSessionId => {
-            await this.closeSessionById(activeSessions, closedSessionId, 'session closed by client');
+            await this.closeSessionById(
+              activeSessions,
+              closedSessionId,
+              'session closed by client'
+            );
           },
         });
 
@@ -2191,10 +2200,16 @@ F12::hkManager.ToggleHotkey("F1", (*) => MsgBox("F1 pressed!"), "Example hotkey"
         }
       }
 
-      this.sendTransportError(res, 400, -32000, 'No matching legacy SSE session for POST /message', {
-        phase: 'legacy-sse-post',
-        hint: 'Use /message?sessionId=<id> after opening /sse',
-      });
+      this.sendTransportError(
+        res,
+        400,
+        -32000,
+        'No matching legacy SSE session for POST /message',
+        {
+          phase: 'legacy-sse-post',
+          hint: 'Use /message?sessionId=<id> after opening /sse',
+        }
+      );
     } catch (error) {
       logDebugError('transport.sse', error, { details: { phase: 'post' } });
       const message = error instanceof Error ? error.message : String(error);

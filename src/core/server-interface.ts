@@ -90,4 +90,6 @@ export interface IToolServer {
   ahkLintToolInstance: IExecutableTool;
   ahkCloudValidateToolInstance: IExecutableTool;
   ahkDebugDBGpToolInstance: IExecutableTool;
+  ahkLessonSaveToolInstance: IExecutableTool;
+  ahkLessonsGetToolInstance: IExecutableTool;
 }

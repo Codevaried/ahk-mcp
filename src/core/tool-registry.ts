@@ -68,6 +68,8 @@ export class ToolRegistry {
       { name: 'AHK_THQBY_Document_Symbols', instance: 'ahkThqbyDocumentSymbolsToolInstance' },
       { name: 'AHK_Cloud_Validate', instance: 'ahkCloudValidateToolInstance' },
       { name: 'AHK_Debug_DBGp', instance: 'ahkDebugDBGpToolInstance' },
+      { name: 'AHK_Lesson_Save', instance: 'ahkLessonSaveToolInstance' },
+      { name: 'AHK_Lessons_Get', instance: 'ahkLessonsGetToolInstance' },
     ];
 
     coreTools.forEach(tool => {

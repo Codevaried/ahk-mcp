@@ -41,6 +41,8 @@ import { AHK_Library_Import_Definition } from '../tools/ahk-library-import.js';
 import { AHK_Library_Search_Definition } from '../tools/ahk-library-search.js';
 import { ahkCloudValidateToolDefinition } from '../tools/ahk-cloud-validate.js';
 import { ahkDebugDBGpToolDefinition } from '../tools/ahk-debug-dbgp.js';
+import { ahkLessonSaveDefinition } from '../tools/ahk-lesson-save.js';
+import { ahkLessonsGetDefinition } from '../tools/ahk-lessons-get.js';
 
 export type ToolCategory =
   | 'analysis'
@@ -180,6 +182,13 @@ const TOOL_METADATA: ToolMetadataEntry[] = [
   entry(AHK_Library_Import_Definition, 'library-import', 'library'),
   entry(AHK_Library_Search_Definition, 'library-search', 'library'),
   // entry(ahkActiveFileToolDefinition, 'active-file', 'file'), // Hidden: duplicate of file-active
+
+  // Lessons (knowledge base de pitfalls AHK v2)
+  entry(ahkLessonsGetDefinition, 'lessons-get', 'docs'),
+  entry(ahkLessonSaveDefinition, 'lesson-save', 'docs', {
+    readOnlyHint: false,
+    destructiveHint: false,
+  }),
 ];
 
 export function getToolMetadata(): ToolMetadataEntry[] {

@@ -1,0 +1,17 @@
+{
+  "version": "1.0",
+  "lessons": [
+    {
+      "id": "hotstring-inline-block",
+      "category": "syntax",
+      "severity": "high",
+      "summary": "Hotstring blocks { } inline no funcionan en AHK v2",
+      "rule": "El { de un hotstring block debe ir al final de la línea (o en línea propia). Un bloque inline como `::=foo:: { Send(x) }` se interpreta como texto de reemplazo literal, no como código ejecutable.",
+      "bad": "::=foo:: { Send(AutoKey.Personal.FullName) }",
+      "good": "::=foo:: {\n    Send(AutoKey.Personal.FullName)\n}",
+      "discovered": "2026-05-21",
+      "context": "Refactor AutoKey 2.0.0 — hotstrings personales en personal.local.ahk devolvían texto literal en lugar de ejecutar Send()",
+      "tags": ["hotstring", "block", "send", "syntax", "inline"]
+    }
+  ]
+}
