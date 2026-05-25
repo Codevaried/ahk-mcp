@@ -153,3 +153,6 @@ test-output/
 # Spec Kit - Archive remains in git
 # .specify/archive/ is tracked for historical reference.mcp.json
 memories.md
+
+# Claude Code — local settings (personal, no compartir)
+.claude/settings.local.json
