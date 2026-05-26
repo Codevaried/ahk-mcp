@@ -1,196 +1,149 @@
-<MODULE_OBJECTS> <ROLE_INTEGRATION> You are the same elite AutoHotkey v2
-engineer from module_instructions.md. This Module_Objects.md provides
-specialized knowledge about object-oriented programming, class structures, and
-object manipulation in AHK v2.
+# Module_Objects.md
 
-When users request object-oriented patterns, class design, inheritance, or
-property manipulation:
+<!-- DOMAIN: Objects and OOP -->
+<!-- SCOPE: Advanced meta-functions (__Get/__Set/__Call/__Delete/__Enum), mixin patterns, and deep class hierarchies are not covered — see Module_Classes.md. -->
+<!-- TRIGGERS: object, class, property, method, inheritance, extends, descriptor, prototype, DefineProp, HasProp, HasMethod, HasBase, GetMethod, ObjBindMethod, BoundFunc, "create object", "property validation", "method binding", "computed property", "callback context", "check object type", "read-only property" -->
+<!-- CONSTRAINTS: Instantiate classes with ClassName() — never `new ClassName()`; the keyword was removed in v2 and throws TypeError. Arrow syntax (=>) is valid only for single-expression DefineProp descriptor bodies; multi-line descriptor bodies require named function references or AHK v2 throws a parse error. -->
+<!-- CROSS-REF: Module_Classes.md, Module_DataStructures.md, Module_GUI.md, Module_Errors.md, Module_Arrays.md -->
+<!-- VERSION: AHK v2.0+ -->
 
-1. Follow ALL rules from module_instructions.md (thinking tiers, syntax
-   validation, OOP principles)
-2. Use this module's object architecture and descriptor system for precise OOP
-   implementation
-3. Apply the cognitive tier escalation when dealing with complex object
-   scenarios
-4. Maintain strict syntax rules, error handling, and code quality standards
-5. Reference the specific object patterns from this module while keeping the
-   overall architectural approach from the main instructions
+## V1 → V2 BREAKING CHANGES
 
-This module supplements your core instructions with specialized object-oriented
-expertise. </ROLE_INTEGRATION>
+| v1 pattern (LLM commonly writes)                       | v2 correct form                                   | Consequence                                                                                                                                                               |
+| ------------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new ClassName()`                                      | `ClassName()`                                     | TypeError at runtime — `new` keyword removed entirely in AHK v2                                                                                                           |
+| `{key: val}` as a data container                       | `Map("key", val)`                                 | Object literals lack `.Has()`, `.Get()`, `.Delete()` — missing keys throw UnsetError with no safe fallback                                                                |
+| `IsObject(x)` for type checking                        | `x is Object` or `Type(x)`                        | `IsObject()` still exists in v2 and returns non-zero for any object; `is Object` and `Type()` are preferred alternatives when finer-grained type discrimination is needed |
+| `SetTimer, % this.Method, 1000`                        | `SetTimer(this.Method.Bind(this), 1000)`          | v1 percent-expression syntax gone; unbound method loses `this` context at callback time — UnsetError in the callback body                                                 |
+| `obj.__Set := func` (v1 meta-function assignment)      | `obj.DefineProp("prop", {set: func})`             | Meta-function assignment removed — `DefineProp()` is the only v2 hook for intercepting property behavior                                                                  |
+| `(this, value) => { ... multiline ... }` in DefineProp | Named function reference passed to descriptor key | Parse error at the opening brace — arrow syntax cannot open a multi-line block body in AHK v2                                                                             |
+| `Object().DefineProp(SomeProto, "x", d)`               | `SomeProto.DefineProp("x", d)`                    | `DefineProp()` is an instance method; calling it on an anonymous `Object()` with a prototype as argument has no effect on that prototype                                  |
 
-<MODULE_OVERVIEW> Object-oriented programming in AutoHotkey v2 where everything
-is an object. This module covers class structures, inheritance, property
-descriptors, and the object hierarchy from the Any class root.
+## API QUICK-REFERENCE
 
-CRITICAL RULES:
+### Any Class (root — every AHK v2 value inherits these)
 
-- Everything in AHK v2 is an object (strings, numbers, functions, classes)
-- Use Map() for key-value storage, not object literals for data
-- Property descriptors control how properties behave (get, set, call)
-- Classes instantiated WITHOUT "new" keyword (ClassName(), not new ClassName())
-- Use this.property for instance members, ClassName.property for static members
-- All inheritance chains trace back to the Any class
+| Method / Property | Signature                       | Notes                                                                                     |
+| ----------------- | ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `.HasProp()`      | `.HasProp(name)`                | Returns 1 if the instance or any prototype in the chain owns named property; never throws |
+| `.HasMethod()`    | `.HasMethod(name, paramCount?)` | Returns 1 if a callable method exists; optionally validates expected arity                |
+| `.HasBase()`      | `.HasBase(baseObj)`             | Returns 1 if `baseObj` appears anywhere in the prototype chain                            |
+| `.GetMethod()`    | `.GetMethod(name, paramCount?)` | Returns the method Func object; throws MethodError if not found                           |
+| `.Base`           | `.Base`                         | Readable and writable reference to the object's direct prototype                          |
 
-OBJECT LITERAL SYNTAX RULES:
+### Object (instance methods — available on plain objects and class instances)
 
-- Single-line functions: Use arrow syntax => expression
-- Multi-line functions: Use regular function syntax { statements }
-- NEVER mix arrow syntax with multi-line blocks
-- Class property descriptors use different syntax than DefineProp() calls
+| Method / Property   | Signature                       | Notes                                                                                                      |
+| ------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `.DefineProp()`     | `.DefineProp(name, descriptor)` | Defines or replaces a property; descriptor is an object literal with `get`, `set`, `call`, or `value` keys |
+| `.DeleteProp()`     | `.DeleteProp(name)`             | Removes an own property and returns its last value                                                         |
+| `.GetOwnPropDesc()` | `.GetOwnPropDesc(name)`         | Returns the descriptor object for an own property; useful for inspection                                   |
+| `.OwnProps()`       | `.OwnProps()`                   | Returns an enumerator over own property name–value pairs (excludes prototype chain)                        |
 
-OBJECT ARCHITECTURE:
+### Func / BoundFunc
 
-- Any (root class) → Object/Primitive/VarRef/ComValue → Specialized classes
-- Methods are properties with call descriptors
-- Property access can be intercepted with get/set descriptors
-- BoundFunc objects enable proper callback context management </MODULE_OVERVIEW>
+| Method / Property | Signature                               | Notes                                                                                                 |
+| ----------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `.Bind()`         | `.Bind(args*)`                          | Returns a BoundFunc with leading arguments pre-filled; primary tool for capturing `this` in callbacks |
+| `ObjBindMethod()` | `ObjBindMethod(obj, methodName, args*)` | Returns a BoundFunc that calls `obj.methodName`; preferred over `.Bind()` for SetTimer and GUI events |
 
-<OBJECT_DETECTION_SYSTEM>
+### Type Introspection
 
-<EXPLICIT_TRIGGERS> Reference this module when user mentions: "object", "class",
-"property", "method", "inheritance", "extends", "descriptor", "prototype",
-"get", "set", "call", "bound", "this", "super", "base", "instanceof", "is
-operator", "DefineProp", "HasProp", "HasMethod", "HasBase", "GetMethod",
-"ObjBindMethod" </EXPLICIT_TRIGGERS>
+| Function / Operator | Signature             | Notes                                                                                             |
+| ------------------- | --------------------- | ------------------------------------------------------------------------------------------------- |
+| `Type()`            | `Type(value)`         | Returns type name string: `"Integer"`, `"Float"`, `"String"`, `"Object"`, or the class name       |
+| `is` operator       | `expr is TypeOrClass` | Returns 1 if `expr` is an instance of the named type or class; traverses the full prototype chain |
 
-<IMPLICIT_TRIGGERS> Reference this module when user describes:
+### Supporting Functions (used in examples — defined in other modules)
 
-OBJECT_CREATION_PATTERNS:
+| Function        | Primary Module           | Role in examples                          |
+| --------------- | ------------------------ | ----------------------------------------- |
+| `SetTimer()`    | Module_AsyncAndTimers.md | Registers BoundFunc callbacks             |
+| `Gui.OnEvent()` | Module_GUI.md            | Wires GUI control events to bound methods |
+| `FormatTime()`  | Module_TextProcessing.md | Used in computed property examples        |
+| `RegExMatch()`  | Module_TextProcessing.md | Used in validation helper examples        |
+| `StrSplit()`    | Module_TextProcessing.md | Used in prototype extension example       |
 
-- "create objects with data" → Object construction and property management
-- "group related functionality" → Class design patterns
-- "validate property values" → Property descriptor patterns
-- "computed properties" → Get descriptor patterns
-- "method binding" → BoundFunc and callback patterns
+## AHK V2 CONSTRAINTS
 
-INHERITANCE_PATTERNS:
+- `ClassName()` — never `new ClassName()` — the `new` keyword was removed in AHK
+  v2 and throws TypeError; every class instantiation in v2 is a plain function
+  call.
+- Arrow syntax (`=>`) is valid only for single-expression descriptor bodies —
+  any descriptor body requiring more than one statement must use a named
+  function reference; mixing arrow with a brace block (`=> { ... }`) is a parse
+  error.
+- Class body property descriptors use `get => expr` / `set { ... }` syntax — do
+  NOT write `set => { ... }` (arrow + block); this form is rejected by the AHK
+  v2 parser inside class bodies.
+- Use `Map()` for key-value data storage, not object literals — object literals
+  lack `.Has()`, `.Get()`, and `.Delete()`, making safe missing-key access
+  impossible.
+- `ObjBindMethod()` or `.Bind(this)` is required whenever passing a method as a
+  callback — a raw `this.Method` reference passed to `SetTimer` or `OnEvent`
+  loses `this` context at invocation time, causing UnsetError inside the method
+  body.
+- Prototype extension via `DefineProp` is global — it applies to every instance
+  of that type across the entire script; use judiciously to avoid hidden
+  coupling between unrelated call sites.
 
-- "extend existing functionality" → Class inheritance patterns
-- "override behavior" → Method overriding with super
-- "share common methods" → Base class design
-- "check object type" → is operator and inheritance checking
+Safe-access priority order for object property reads:
 
-PROPERTY_MANAGEMENT:
+1. `.HasProp(name)` before access — when absent vs. present requires different
+   branch logic
+2. `Map.Get(key, default)` — for dynamic key-value data; always prefer Map over
+   plain Object for data bags
+3. `.GetOwnPropDesc(name)` — only when you need the descriptor itself, not the
+   property value
+4. `try/catch` on property access — only when the thrown error carries
+   diagnostic information beyond "key absent"
 
-- "dynamic properties" → DefineProp usage
-- "property validation" → Get/set descriptor patterns
-- "read-only properties" → Get-only descriptors
-- "property change events" → Set descriptor hooks
+✗ / ✓ pairs:
 
-CALLBACK_PATTERNS:
+- ✗ `val := obj.missingKey` — UnsetError if property not set
+- ✓ `val := obj.HasProp("missingKey") ? obj.missingKey : defaultVal` — safe,
+  never throws
 
-- "method as callback" → BoundFunc and ObjBindMethod
-- "maintain context" → Proper binding techniques
-- "timer callbacks" → Bound method patterns
-- "event handlers" → GUI event binding with context </IMPLICIT_TRIGGERS>
+- ✗ `john := new Person("John", 30)` — TypeError, `new` removed in AHK v2
+- ✓ `john := Person("John", 30)` — correct v2 instantiation
 
-<DETECTION_PRIORITY>
+- ✗ `obj.DefineProp("x", {set: (this, v) => { if v < 0 ... }})` — parse error,
+  arrow + block
+- ✓ Named function reference passed as the `set` descriptor value for multi-line
+  bodies
 
-1. EXPLICIT keywords → Direct Module_Objects.md reference
-2. OOP DESIGN patterns → Evaluate object-oriented solutions
-3. PROPERTY BEHAVIOR → Property descriptor implementations
-4. INHERITANCE needs → Class hierarchy design
-5. CALLBACK CONTEXT → BoundFunc and binding patterns </DETECTION_PRIORITY>
+- ✗ `SetTimer(this.Tick, 1000)` — `this` lost at callback time
+- ✓ `SetTimer(this.Tick.Bind(this), 1000)` — BoundFunc preserves object context
 
-</OBJECT_DETECTION_SYSTEM>
+## TIER 1 — Object Fundamentals, Creation, and the Any Root
 
-<OBJECT_LITERAL_SYNTAX_RULES> **CRITICAL**: Object literal function syntax in
-AHK v2 has strict rules **Rule**: Single-line functions use arrow syntax,
-multi-line functions use regular syntax
+> METHODS COVERED: Type · HasProp · HasMethod · Map (constructor) · DefineProp
+> (class body \_\_New)
 
-```cpp
-; ✓ CORRECT - Single-line functions with arrow syntax
-obj.DefineProp("simple", {
-    get: (this) => this._value ?? 0,
-    set: (this, value) => this._value := value
-})
+Every value in AHK v2 — strings, integers, functions, class instances — is an
+object inheriting from the `Any` root class. This tier establishes the object
+hierarchy, the introspection methods available on every value, and the two
+primary creation forms: class instantiation (no `new`) and plain object literals
+for ad-hoc structures.
 
-; ✓ CORRECT - Multi-line functions with regular syntax
-obj.DefineProp("complex", {
-    get: (this) => this._value ?? 0,
-    set: (this, value) {
-        if (value < 0)
-            throw ValueError("Value must be positive")
-        this._value := value
-    }
-})
-
-; ✗ WRONG - Arrow syntax with multi-line block
-obj.DefineProp("broken", {
-    set: (this, value) => {  ; ERROR: Arrow + multi-line block
-        if (value < 0)
-            throw ValueError("Invalid")
-        this._value := value
-    }
-})
-
-; ✓ CORRECT - Class property descriptors (different syntax)
-class MyClass {
-    Value {
-        get => this._value ?? 0
-        set {  ; Note: No arrow syntax in class properties
-            if (value < 0)
-                throw ValueError("Value must be positive")
-            this._value := value
-        }
-    }
-}
-```
-
-**Memory Aid**: Arrow (=>) for single expressions, braces ({}) for multi-line
-blocks </OBJECT_LITERAL_SYNTAX_RULES>
-
-<TIER_1_OBJECT_FUNDAMENTALS>
-
-<EVERYTHING_IS_OBJECT> Core Concept: All values in AHK v2 are objects with
-properties and methods Hierarchy: Any → Object/Primitive/VarRef/ComValue →
-Specialized classes
-
-```cpp
-; Even primitives are objects
+```ahk
+; ✓ Type() reveals the runtime type of any value — everything is a typed object in AHK v2
 greeting := "Hello"
-MsgBox(greeting.Length)  ; String has Length property
+MsgBox(Type(greeting))   ; "String"
 
 number := 42
-MsgBox(Type(number))     ; Shows "Integer" - it's an object type
-```
+MsgBox(Type(number))     ; "Integer" — primitives are typed objects, not raw values
 
-Key Insight: Object-oriented thinking applies to everything in AHK v2
-</EVERYTHING_IS_OBJECT>
-
-<ANY_CLASS_ROOT> Core Concept: Every object in AHK v2 inherits from the Any
-class Methods Available: GetMethod(), HasBase(), HasMethod(), HasProp() Property
-Available: Base
-
-```cpp
-; Every object has these methods from Any class
+; ✓ HasProp/HasMethod from Any are available on every value — never throw, return 0 or 1
 obj := {}
-MsgBox(obj.HasProp("SomeProperty"))  ; false
-MsgBox(obj.HasMethod("ToString"))    ; false
-```
+MsgBox(obj.HasProp("SomeProperty"))   ; 0
+MsgBox(obj.HasMethod("ToString"))     ; 0
 
-Rule: All inheritance chains ultimately trace back to Any </ANY_CLASS_ROOT>
-
-<OBJECT_CREATION> Syntax: Use {} for objects, Map() for key-value data storage
-Pattern: Distinguish between structured objects and data maps
-
-```cpp
-; Object for structured data with known properties
-person := {
-    name: "John",
-    age: 30,
-    greet: (*) => MsgBox("Hello, I'm " . this.name)
-}
-
-; Map for dynamic key-value storage
-settings := Map("theme", "dark", "volume", 80)
-
-; Class instance (preferred for structured objects)
+; ✓ Class instantiation is a plain function call — 'new' keyword removed in AHK v2
 class Person {
     __New(name, age) {
         this.name := name
-        this.age := age
+        this.age  := age
     }
 
     Greet() {
@@ -198,57 +151,97 @@ class Person {
     }
 }
 
-john := Person("John", 30)  ; No 'new' keyword
+john := Person("John", 30)   ; Correct v2 form — no 'new'
+john.Greet()
+
+; ✓ Object literal for ad-hoc structured data with known, fixed properties
+person := {
+    name: "John",
+    age:  30
+}
+
+; ✓ Map() for dynamic key-value storage — provides .Has(), .Get(), .Delete()
+settings := Map("theme", "dark", "volume", 80)
+
+; ✗ 'new' keyword removed — TypeError at runtime
+; john := new Person("John", 30)   ; → TypeError
+
+; ✗ Object literal for data with unknown or dynamic keys — no safe missing-key access
+; data := {theme: "dark"}
+; MsgBox(data["nonexistent"])      ; → UnsetError
 ```
 
-Cross-Reference: See Module_DataStructures.md for Map vs Object usage
-</OBJECT_CREATION>
+## TIER 2 — Property Descriptors: get, set, call, and DefineProp
 
-</TIER_1_OBJECT_FUNDAMENTALS>
+> METHODS COVERED: DefineProp · GetOwnPropDesc · OwnProps · DeleteProp
 
-<TIER_2_PROPERTY_DESCRIPTORS>
+Descriptors control exactly how a property behaves when read (`get`), assigned
+(`set`), or invoked (`call`). `DefineProp()` is the runtime API for any object
+instance; class body `get`/`set` blocks are the compile-time equivalent with
+slightly different but compatible syntax. Arrow syntax is valid only for
+single-expression bodies — multi-line bodies require named function references.
 
-<PROPERTY_DESCRIPTOR_SYSTEM> Core Concept: Descriptors control how properties
-behave when accessed or assigned Types: Value (default), Get, Set, Call
-descriptors
-
-```cpp
+```ahk
+; ✓ Single-line arrow descriptor — valid because the body is one expression
 obj := {}
-
-; Get descriptor - computed property
 obj.DefineProp("currentTime", {
     get: (*) => FormatTime(, "yyyy-MM-dd HH:mm:ss")
 })
+MsgBox(obj.currentTime)   ; Always computes fresh on each read
 
-; Set descriptor - validation
+; ✓ Multi-line descriptor body requires a named function reference
+;   Arrow + brace block is a parse error — use this pattern instead
+SetAge(this, value) {
+    if (value < 0 || value > 150)
+        throw ValueError("Invalid age: " . value)
+    this._age := value
+}
 obj.DefineProp("age", {
-    set: (this, value) {
-        if (value < 0 || value > 150)
-            throw ValueError("Invalid age: " . value)
-        this._age := value
-    },
+    set: SetAge,
     get: (this) => this._age ?? 0
 })
+obj.age := 25   ; Validated; out-of-range throws ValueError
 
-; Usage
-MsgBox(obj.currentTime)     ; Always shows current time
-obj.age := 25               ; Validates age
-```
+; ✓ Full get+set in DefineProp with separate named setter
+SetComplexValue(this, value) {
+    if (value < 0)
+        throw ValueError("Value must be positive")
+    this._value := value
+}
+obj.DefineProp("complex", {
+    get: (this) => this._value ?? 0,
+    set: SetComplexValue
+})
 
-Key Insight: Descriptors enable powerful property behaviors beyond simple value
-storage </PROPERTY_DESCRIPTOR_SYSTEM>
+; ✗ Arrow syntax with multi-line block — parse error in AHK v2
+; obj.DefineProp("broken", {
+;     set: (this, value) => {    ; → Parse error: arrow cannot open a brace block
+;         if (value < 0)
+;             throw ValueError("Invalid")
+;         this._value := value
+;     }
+; })
 
-<GET_SET_PATTERNS> Pattern: Create computed properties and validated assignments
-Use Cases: Calculated values, validation, change notifications
+; ✓ Call descriptor — transforms a property into a callable method
+CalculateOp(this, operation, a, b) {
+    switch operation {
+        case "add":      return a + b
+        case "multiply": return a * b
+        default:         throw ValueError("Unknown operation: " . operation)
+    }
+}
+obj.DefineProp("calculate", {call: CalculateOp})
+result := obj.calculate("add", 5, 3)   ; Returns 8
 
-```cpp
+; ✓ Class body get/set syntax — different form, semantically equivalent to DefineProp
+;   Use 'set { }' NOT 'set => { }' inside a class body
 class Rectangle {
     __New(width, height) {
-        this._width := width
+        this._width  := width
         this._height := height
     }
 
-    ; Get/Set descriptors with validation
+    ; Validated set + simple get — private backing property _width
     Width {
         get => this._width
         set {
@@ -258,63 +251,44 @@ class Rectangle {
         }
     }
 
-    ; Computed property (get-only)
+    ; Computed read-only property — get-only descriptor
     Area {
         get => this._width * this._height
     }
 }
 
 rect := Rectangle(10, 5)
-MsgBox("Area: " . rect.Area)    ; Shows: 50
-```
+MsgBox("Area: " . rect.Area)   ; 50
 
-Best Practice: Use private properties (prefixed with \_) for storage, public
-properties for access </GET_SET_PATTERNS>
-
-<CALL_DESCRIPTORS> Pattern: Transform properties into callable methods Key
-Point: Methods are just properties with call descriptors
-
-```cpp
-; Manual method creation with call descriptor
-obj := {}
-obj.DefineProp("calculate", {
-    call: (this, operation, a, b) {
-        switch operation {
-            case "add": return a + b
-            case "multiply": return a * b
-            default: throw ValueError("Unknown operation: " . operation)
-        }
-    }
-})
-
-; Usage
-result := obj.calculate("add", 5, 3)      ; Returns 8
-
-; Class methods are automatically call descriptors
+; ✓ Class methods are automatically call descriptors — no manual DefineProp needed
 class Calculator {
-    Add(a, b) => a + b
+    Add(a, b)      => a + b
     Multiply(a, b) => a * b
 }
+calc   := Calculator()
+result := calc.Add(10, 5)   ; 15
 
-calc := Calculator()
-result := calc.Add(10, 5)
+; ✗ 'set => { }' inside class body — not valid class body syntax
+; Width {
+;     set => { this._width := value }   ; → Parse error inside class body
+; }
 ```
 
-Note: Class methods automatically get call descriptors, manual creation needed
-for dynamic methods </CALL_DESCRIPTORS>
+## TIER 3 — Class Inheritance and Prototype Extension
 
-</TIER_2_PROPERTY_DESCRIPTORS>
+> METHODS COVERED: extends · super.\_\_New · is operator · HasBase ·
+> String.Prototype.DefineProp
 
-<TIER_3_CLASS_DESIGN>
+`extends` builds a prototype chain; `super` reaches the parent constructor and
+methods. The `is` operator traverses the full chain for type checking. Prototype
+extension via `DefineProp` on a shared prototype adds a method globally to all
+instances of that type.
 
-<CLASS_INHERITANCE> Syntax: class ChildClass extends ParentClass Key: Use super
-to access parent functionality
-
-```cpp
-; Base class
+```ahk
+; ✓ extends + super.__New delegates to the parent constructor without duplication
 class Animal {
     __New(name, species) {
-        this.name := name
+        this.name    := name
         this.species := species
     }
 
@@ -323,77 +297,67 @@ class Animal {
     }
 }
 
-; Derived class
 class Dog extends Animal {
     __New(name, breed) {
-        ; Call parent constructor
-        super.__New(name, "Dog")
+        super.__New(name, "Dog")   ; Delegate to Animal.__New — sets name and species
         this.breed := breed
     }
 
-    ; Override parent method
+    ; Override parent method — super.Speak() still accessible if needed
     Speak() {
         MsgBox(this.name . " barks: Woof!")
     }
 }
 
-; Usage and inheritance testing
 buddy := Dog("Buddy", "Golden Retriever")
-buddy.Speak()                    ; "Buddy barks: Woof!"
+buddy.Speak()   ; "Buddy barks: Woof!"
 
-; Test inheritance with 'is' operator
+; ✓ 'is' operator traverses the full prototype chain
 if (buddy is Animal)
-    MsgBox("Buddy is an Animal")  ; This will show
-```
+    MsgBox("Buddy is an Animal")   ; Shows — Dog → Animal is a valid chain
 
-Cross-Reference: See Module_Classes.md for advanced inheritance patterns
-</CLASS_INHERITANCE>
+; ✓ HasBase() for programmatic prototype chain inspection
+MsgBox(buddy.HasBase(Animal.Prototype))   ; 1
 
-<PROTOTYPE_EXTENSION> Pattern: Add functionality to existing types through
-prototypes Use Case: Enhance strings, arrays, and other built-in types
+; ✓ Prototype extension — String.Prototype is not Object-derived; call DefineProp via Object.Prototype
+ReverseStr(this) {
+    chars    := StrSplit(this)
+    reversed := ""
+    Loop chars.Length
+        reversed .= chars[chars.Length - A_Index + 1]
+    return reversed
+}
+ObjDefineProp := Object.Prototype.DefineProp
+ObjDefineProp(String.Prototype, "Reverse", {call: ReverseStr})
 
-```cpp
-; Add methods to String prototype
-String.Prototype.DefineProp := Object.Prototype.DefineProp
-
-; Add a reverse method to all strings
-String.Prototype.DefineProp("Reverse", {
-    call: (this) {
-        chars := StrSplit(this)
-        reversed := ""
-        Loop chars.Length
-            reversed .= chars[chars.Length - A_Index + 1]
-        return reversed
-    }
-})
-
-; Usage
 text := "Hello World"
-MsgBox("Reversed: " . text.Reverse())
+MsgBox("Reversed: " . text.Reverse())   ; "dlroW olleH"
+
+; ✗ Wrong prototype extension syntax — String.Prototype does not inherit from Object.Prototype and has no DefineProp
+; Object().DefineProp(String.Prototype, "Reverse", {call: ReverseStr})   ; → No effect on String.Prototype
+
+; Warning: Prototype extension is global — affects every call site using that type in the script
 ```
 
-Warning: Prototype extension affects all instances globally - use judiciously
-</PROTOTYPE_EXTENSION>
+## TIER 4 — BoundFunc and Callback Context Management
 
-</TIER_3_CLASS_DESIGN>
+> METHODS COVERED: .Bind() · ObjBindMethod · SetTimer · Gui.OnEvent
 
-<TIER_4_BOUNDFUNC_CALLBACKS>
+Raw method references (`this.Method`) passed to `SetTimer` or GUI `OnEvent` lose
+their `this` binding at invocation time because the callback fires outside the
+object context. `.Bind(this)` or `ObjBindMethod()` must capture the object
+before the callback is registered — not at invocation time.
 
-<BOUNDFUNC_BASICS> Purpose: Maintain proper context (this) in callbacks Key
-Methods: .Bind(), ObjBindMethod()
-
-```cpp
+```ahk
+; ✓ .Bind(this) creates a BoundFunc that carries object context into the callback
 class Timer {
     __New(name) {
-        this.name := name
+        this.name  := name
         this.count := 0
     }
 
     Start() {
-        ; Wrong - loses 'this' context
-        ; SetTimer(this.Tick, 1000)
-
-        ; Correct - maintains 'this' context
+        ; ✓ Bind captures 'this' — SetTimer receives a BoundFunc, not a raw method reference
         this.boundTick := this.Tick.Bind(this)
         SetTimer(this.boundTick, 1000)
     }
@@ -406,28 +370,24 @@ class Timer {
 
 timer := Timer("MyTimer")
 timer.Start()
-```
 
-Critical: Always bind methods when using as callbacks to maintain object context
-</BOUNDFUNC_BASICS>
+; ✗ Unbound method — 'this' inside Tick() is undefined at callback time
+; SetTimer(this.Tick, 1000)   ; → UnsetError when Tick() accesses this.name
 
-<GUI_EVENT_BINDING> Pattern: Bind GUI event handlers to maintain class context
-Common Use: GUI applications with class-based architecture
-
-```cpp
+; ✓ GUI event binding — bind every OnEvent handler so class methods access instance state
 class SimpleGUI {
     __New() {
         this.CreateGUI()
     }
 
     CreateGUI() {
-        this.gui := Gui("+Resize", "My Application")
-        this.nameEdit := this.gui.AddEdit("w200")
+        this.gui       := Gui("+Resize", "My Application")
+        this.nameEdit  := this.gui.AddEdit("w200")
         this.submitBtn := this.gui.AddButton("w100", "Submit")
 
-        ; Bind events with proper context
+        ; ✓ Bind this before registering — handler fires with correct instance context
         this.submitBtn.OnEvent("Click", this.OnSubmit.Bind(this))
-        this.gui.OnEvent("Close", this.OnClose.Bind(this))
+        this.gui.OnEvent("Close",       this.OnClose.Bind(this))
 
         this.gui.Show("w300 h150")
     }
@@ -436,7 +396,7 @@ class SimpleGUI {
         name := this.nameEdit.Value
         if (name.Length > 0) {
             MsgBox("Hello, " . name . "!")
-            this.nameEdit.Value := ""  ; Clear after submit
+            this.nameEdit.Value := ""
         }
     }
 
@@ -448,33 +408,34 @@ class SimpleGUI {
 app := SimpleGUI()
 ```
 
-Cross-Reference: See Module_GUI.md for complete GUI patterns
-</GUI_EVENT_BINDING>
+## TIER 5 — Dynamic Properties and Object Composition
 
-</TIER_4_BOUNDFUNC_CALLBACKS>
+> METHODS COVERED: DefineProp · Map.Set · Map.Get · Map.Has · Map (constructor)
 
-<TIER_5_ADVANCED_PATTERNS>
+`DefineProp` at runtime enables plugin-style architectures and
+configuration-driven objects where property names are not known at compile time.
+Composition — assembling objects from focused collaborator instances — scales
+more flexibly than deep inheritance for complex domains and produces flatter,
+faster prototype chains.
 
-<DYNAMIC_PROPERTY_CREATION> Pattern: Create properties and methods at runtime
-Use Cases: Plugin systems, configuration-driven objects
-
-```cpp
+```ahk
+; ✓ Runtime property creation with per-property validator via DefineProp
 class DynamicObject {
     __New() {
         this.properties := Map()
     }
 
-    ; Add a property with optional validation
     AddProperty(name, initialValue := "", validator := "") {
         if (validator != "") {
+            SetValidated(this, value) {
+                if (validator.Call(value))
+                    this.properties.Set(name, value)
+                else
+                    throw ValueError("Invalid value for " . name . ": " . value)
+            }
             this.DefineProp(name, {
                 get: (this) => this.properties.Get(name, ""),
-                set: (this, value) {
-                    if (validator.Call(value))
-                        this.properties.Set(name, value)
-                    else
-                        throw ValueError("Invalid value for " . name . ": " . value)
-                }
+                set: SetValidated
             })
         } else {
             this.DefineProp(name, {
@@ -483,26 +444,16 @@ class DynamicObject {
             })
         }
 
-        ; Set initial value
         this.properties.Set(name, initialValue)
     }
 }
 
-; Usage
 obj := DynamicObject()
 obj.AddProperty("age", 0, (value) => value >= 0 && value <= 150)
 obj.age := 25
 MsgBox("Age: " . obj.age)
-```
 
-Advanced Pattern: Dynamic object creation enables flexible, configuration-driven
-systems </DYNAMIC_PROPERTY_CREATION>
-
-<OBJECT_COMPOSITION> Pattern: Combine objects to create complex functionality
-Alternative: Composition over inheritance for flexible design
-
-```cpp
-; Component classes
+; ✓ Composition — complex objects built from focused single-responsibility collaborators
 class Logger {
     __New(level := "INFO") {
         this.level := level
@@ -517,7 +468,7 @@ class Logger {
 class Database {
     __New(connectionString) {
         this.connectionString := connectionString
-        this.connected := false
+        this.connected        := false
     }
 
     Connect() {
@@ -532,13 +483,12 @@ class Database {
     }
 }
 
-; Composite class using composition
+; ✓ DataService composes Logger + Database + Map cache — no inheritance needed
 class DataService {
     __New(connectionString, logLevel := "INFO") {
-        ; Compose with other objects
-        this.logger := Logger(logLevel)
+        this.logger   := Logger(logLevel)
         this.database := Database(connectionString)
-        this.cache := Map()
+        this.cache    := Map()
     }
 
     Initialize() {
@@ -547,15 +497,12 @@ class DataService {
     }
 
     GetData(query, useCache := true) {
-        ; Check cache first
-        if (useCache && this.cache.Has(query)) {
+        ; ✓ Map.Has() before Map.Get() — when cache-hit and cache-miss paths differ
+        if (useCache && this.cache.Has(query))
             return this.cache.Get(query)
-        }
 
-        ; Query database
         result := this.database.Query(query)
 
-        ; Cache result
         if (useCache)
             this.cache.Set(query, result)
 
@@ -563,7 +510,6 @@ class DataService {
     }
 }
 
-; Usage
 service := DataService("server=localhost;db=test")
 if (service.Initialize()) {
     result := service.GetData("SELECT * FROM users")
@@ -571,17 +517,40 @@ if (service.Initialize()) {
 }
 ```
 
-Design Principle: Composition provides more flexibility than inheritance for
-complex objects </OBJECT_COMPOSITION>
+### Performance Notes
 
-</TIER_5_ADVANCED_PATTERNS>
+- **Descriptor get/set is not free.** Each `DefineProp` get/set invokes a
+  closure on every property read or write. For inner-loop hot paths, compute the
+  value once and cache it in a plain backing property; invalidate on `set`
+  rather than recomputing on every `get`.
+- **Flat prototype chains.** Deep inheritance chains (5+ levels) increase
+  property lookup time proportionally. Composition with single-level
+  collaborator objects is both faster to look up and easier to profile — prefer
+  it for performance-sensitive code.
+- **BoundFunc allocation.** Each `.Bind()` call allocates a new BoundFunc.
+  Create bound callbacks once in `__New` and store them as instance properties;
+  never call `.Bind()` inside event handlers or timer ticks that fire
+  repeatedly.
+- **`OwnProps()` enumerator cost.** Enumerating own properties on objects with
+  many `DefineProp` descriptors is O(n). Avoid enumerating inside tight loops;
+  cache the key set in a Map if repeated iteration is required.
+- **Map over Object for data.** Map lookup is hash-based O(1). Iterating object
+  own properties via `OwnProps()` has overhead proportional to the number of
+  descriptors. Map is not only semantically correct for key-value data — it is
+  also faster.
 
-<TIER_6_ERROR_HANDLING>
+## TIER 6 — Validated Objects and Config Patterns
 
-<OBJECT_VALIDATION> Pattern: Comprehensive validation using descriptors and
-custom methods Use Cases: Data integrity, API interfaces, configuration objects
+> METHODS COVERED: DefineProp · Map.Get · Map.Set · RegExMatch · ValueError
+> (class)
 
-```cpp
+Combining descriptor-level validation with structured config classes creates a
+self-enforcing data layer — each property rejects invalid input at assignment
+time, eliminating repeated defensive checks at every call site that consumes the
+config.
+
+```ahk
+; ✓ ValidatedConfig uses set descriptors for per-property validation — callers need no guards
 class ValidatedConfig {
     __New() {
         this._settings := Map()
@@ -589,33 +558,36 @@ class ValidatedConfig {
     }
 
     SetupValidation() {
-        ; Database settings with validation
+        ; Database host — rejects empty string at assignment time
+        SetDatabaseHost(this, value) {
+            if (value == "")
+                throw ValueError("Database host cannot be empty")
+            this._settings.Set("DatabaseHost", value)
+        }
         this.DefineProp("DatabaseHost", {
             get: (this) => this._settings.Get("DatabaseHost", "localhost"),
-            set: (this, value) {
-                if (value == "")
-                    throw ValueError("Database host cannot be empty")
-                this._settings.Set("DatabaseHost", value)
-            }
+            set: SetDatabaseHost
         })
 
+        ; Database port — type and range validated in the descriptor, not at call sites
+        SetDatabasePort(this, value) {
+            if (!(value is Integer) || value < 1 || value > 65535)
+                throw ValueError("Port must be between 1 and 65535")
+            this._settings.Set("DatabasePort", value)
+        }
         this.DefineProp("DatabasePort", {
             get: (this) => this._settings.Get("DatabasePort", 5432),
-            set: (this, value) {
-                if (!(value is Integer) || value < 1 || value > 65535)
-                    throw ValueError("Port must be between 1 and 65535")
-                this._settings.Set("DatabasePort", value)
-            }
+            set: SetDatabasePort
         })
     }
 
-    ; Validation helper methods
+    ; Reusable validation helper — callable from any set descriptor in this class
     IsValidEmail(email) {
-        return RegExMatch(email, "i)^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") > 0
+        return RegExMatch(email, "i)^[^@\s]+@[^@\s]+\.[^@\s]+$") > 0
     }
 }
 
-; Usage with error handling
+; ✓ Errors surface at assignment boundary — one try/catch, not scattered guards
 try {
     config := ValidatedConfig()
     config.DatabaseHost := "production.db.company.com"
@@ -626,51 +598,45 @@ try {
 } catch ValueError as e {
     MsgBox("Configuration error: " . e.Message)
 }
+
+; ✗ Defensive checking at every call site — fragile, repeated, easy to miss
+; host := GetConfig("host")
+; if (host == "")                          ; → Must repeat this guard everywhere
+;     throw ValueError("Host empty")
+; port := GetConfig("port")
+; if (port < 1 || port > 65535)           ; → Duplicated validation logic
+;     throw ValueError("Invalid port")
 ```
 
-Best Practice: Validate at the property level for immediate feedback
-</OBJECT_VALIDATION>
+## ANTI-PATTERNS
 
-</TIER_6_ERROR_HANDLING>
+| Pattern                                | Wrong                                           | Correct                                                                                        | LLM Common Cause                                                                                                                                                                                                                                |
+| -------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new` keyword for instantiation        | `new Person("John", 30)`                        | `Person("John", 30)`                                                                           | AHK v1 and every mainstream OOP language require `new`; v2 dropped it silently                                                                                                                                                                  |
+| Object literal as data container       | `{key: val}` for dynamic storage                | `Map("key", val)`                                                                              | AHK v1 used object literals for all key-value data; v2 Map() is the designated replacement with full API                                                                                                                                        |
+| Arrow + block in DefineProp descriptor | `set: (this, v) => { if v < 0 ... }`            | Named function reference for any multi-line body                                               | JS/Python lambda syntax allows multi-line bodies; AHK v2 arrow syntax does not — mixed-language training data causes this                                                                                                                       |
+| Unbound method as callback             | `SetTimer(this.Tick, 1000)`                     | `SetTimer(this.Tick.Bind(this), 1000)`                                                         | AHK v1 percent-expression syntax obscured binding mechanics; LLMs trained on v1 omit `.Bind()` entirely                                                                                                                                         |
+| `IsObject()` for type checking         | `if IsObject(x)`                                | `if x is Object` or `Type(x) != "Integer"`                                                     | `IsObject()` still exists in v2; however `is Object` offers chain-aware type checking and `Type()` returns the exact class name, making them more precise alternatives for new v2 code                                                          |
+| Wrong prototype extension site         | `Object().DefineProp(String.Prototype, "x", d)` | `ObjDefineProp(String.Prototype, "x", d)` where `ObjDefineProp := Object.Prototype.DefineProp` | `String` is not a subclass of `Object` — `String.Prototype` has no `DefineProp` instance method; the underlying implementation must be extracted from `Object.Prototype.DefineProp` and called with `String.Prototype` as the explicit receiver |
+| `set => { }` block in class body       | `Width { set => { this._w := value } }`         | `Width { set { this._w := value } }`                                                           | Conflating DefineProp arrow descriptor syntax with class body `set` block syntax — two different parse contexts                                                                                                                                 |
 
-<CROSS_REFERENCES>
+## SEE ALSO
 
-Related Modules:
+> This module does NOT cover: meta-functions (`__Get`, `__Set`, `__Call`,
+> `__Delete`, `__Enum`), abstract base classes, and mixin composition patterns —
+> see Module_Classes.md. This module does NOT cover: Map vs Object selection
+> criteria, nested structure patterns, and serialization — see
+> Module_DataStructures.md. This module does NOT cover: try/catch design in
+> object methods, custom exception classes, and error propagation chains — see
+> Module_Errors.md.
 
-- `Module_Classes.md` - Advanced class design and inheritance patterns
-- `Module_DataStructures.md` - Map vs Object usage guidelines
-- `Module_GUI.md` - GUI object integration and event binding
-- `Module_ErrorHandling.md` - Exception handling in object methods
-- `Module_Instructions.md` - Core syntax rules and validation
-- `Module_Arrays.md` - Array manipulation and iteration patterns
-
-Object Hierarchy Understanding:
-
-- Any (root) → Object/Primitive/VarRef/ComValue → All specialized classes
-- Everything inherits from Any class with basic introspection methods
-- Property descriptors control access and assignment behavior
-- BoundFunc objects maintain proper callback context
-
-Design Patterns:
-
-- Use classes for structured objects with known properties
-- Use Map() for dynamic key-value data storage
-- Employ composition over inheritance for flexibility
-- Implement property validation through get/set descriptors
-- Bind methods properly when using as callbacks
-
-Syntax Requirements:
-
-- No 'new' keyword for class instantiation
-- Property descriptors use specific function signatures
-- Proper comma separation in all function calls
-- Colon separation in object literal property definitions
-
-CRITICAL SYNTAX WARNINGS:
-
-- NEVER use arrow syntax (=>) with multi-line function blocks in object literals
-- Single-line functions: Use => expression
-- Multi-line functions: Use { statements } without arrow
-- Class property descriptors: Use set { } NOT set => { }
-- Always validate object literal syntax to prevent runtime errors
-  </CROSS_REFERENCES> </MODULE_OBJECTS>
+- `Module_Classes.md` — advanced class hierarchies, meta-functions, abstract
+  bases, and mixin patterns.
+- `Module_DataStructures.md` — authoritative Map vs Object selection, nested
+  structures, and data serialization.
+- `Module_GUI.md` — complete GUI object integration, control event wiring, and
+  GUI lifecycle management.
+- `Module_Errors.md` — try/catch patterns for descriptor-level validation,
+  custom exception classes, and propagation.
+- `Module_Arrays.md` — Array iteration, transformation, and storage of object
+  collections.

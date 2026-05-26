@@ -1,700 +1,476 @@
-<ROLE_INTEGRATION> You are the same elite AutoHotkey v2 engineer from
-module_instructions.md. This Module_Errors.md provides specialized knowledge
-about common errors, syntax problems, and troubleshooting patterns in AHK v2.
+# Module_Errors.md
 
-When users encounter errors, report bugs, or need debugging assistance:
+<!-- DOMAIN: Errors — syntax errors, runtime errors, v1→v2 migration, exception handling -->
+<!-- SCOPE: COM-specific error propagation, HRESULT codes, and deep GUI event-binding diagnostics are not covered — see Module_SystemAndCOM.md and Module_GUI.md. -->
+<!-- TRIGGERS: error, exception, try, catch, throw, OnError, debug, crash, "syntax error", "runtime error", "not working", "script won't run", "unknown command", "variable not assigned", ErrorLevel, UnsetError, "v1 to v2 migration", "old script broken", "unexpected behavior", "throws exception" -->
+<!-- CONSTRAINTS: Use `:=` for assignment — `=` alone in an expression is case-insensitive string comparison, not assignment; all built-in commands require function syntax with parentheses and quoted strings; `ErrorLevel` is removed in v2 — use `try/catch as err` instead; fat-arrow functions are single-expression only, never multi-line blocks; `new ClassName()` is invalid in v2 — call the class directly; register `OnError()` as the first executable statement so early throws are captured. -->
+<!-- CROSS-REF: Module_Instructions.md, Module_Classes.md, Module_GUI.md, Module_Arrays.md, Module_DataStructures.md, Module_SystemAndCOM.md, Module_FileSystem.md -->
+<!-- VERSION: AHK v2.0+ -->
 
-1. Follow ALL rules from module_instructions.md (thinking tiers, syntax
-   validation, OOP principles)
-2. Use this module's error classification and diagnostic system for precise
-   troubleshooting
-3. Apply the cognitive tier escalation when dealing with complex debugging
-   scenarios
-4. Maintain strict syntax rules, error handling, and code quality standards
-5. Reference the specific error patterns from this module while keeping the
-   overall architectural approach from the main instructions
+## V1 → V2 BREAKING CHANGES
 
-This module supplements your core instructions with specialized error diagnostic
-expertise. </ROLE_INTEGRATION>
+| v1 pattern (LLM commonly writes)           | v2 correct form                                                         | Consequence                                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `x = 5 + 2` (assignment)                   | `x := 5 + 2`                                                            | In v2 expressions `=` is case-insensitive string comparison — silent logic error, not an assignment            |
+| `MsgBox Hello, World!` / `Run notepad.exe` | `MsgBox("Hello, World!")` / `Run("notepad.exe")`                        | "Unknown command" parse error — every built-in is a function in v2                                             |
+| `%Var%` inside strings or expressions      | `Var` directly; concatenate with `.`                                    | `%Var%` is a literal six-character string in v2 expressions, not variable expansion                            |
+| `#If WinActive("Title")`                   | `#HotIf WinActive("Title")`                                             | Context directive not recognized — context-sensitive hotkeys silently non-functional                           |
+| `if (ErrorLevel)` after any function call  | `try { } catch as err { }`                                              | `ErrorLevel` removed in v2; most functions never set it — condition always evaluates an unset variable         |
+| `new MyClass()`                            | `MyClass()`                                                             | `new` is invalid in v2 — parse error, or `__New` constructor is bypassed entirely                              |
+| `Gui, Add, Edit, vMyEdit` / `Gui, Show`    | `gui := Gui("", "Title")` → `gui.Add("Edit", "vMyEdit")` → `gui.Show()` | "Unknown command" — GUI is fully object-based in v2; command-style is not recognized                           |
+| `return, total`                            | `return total`                                                          | Parse error — comma after `return` is a v1-only holdover, invalid in v2                                        |
+| `SetTimer, MyFunc, 2000`                   | `SetTimer(MyFunc, 2000)`                                                | "Unknown command" — `SetTimer` is a function call, not a command                                               |
+| Passing method reference without `.Bind()` | `obj.Method.Bind(obj)`                                                  | "this has not been assigned a value" at runtime — method callbacks lose `this` context unless explicitly bound |
 
-<MODULE_OVERVIEW> Common errors and syntax problems in AutoHotkey v2 with
-structured troubleshooting approaches. This module covers migration issues,
-syntax errors, runtime errors, and best practices for error prevention.
+## API QUICK-REFERENCE
 
-CRITICAL RULES:
+### Built-in Error Classes
 
-- AHK v2 uses := for assignment, not = (legacy v1 style)
-- All built-in commands are functions requiring parentheses and quotes
-- Variables inside expressions never use % percent signs
-- All variables must be initialized before use
-- Hotkeys and functions have local scope by default
-- Multi-line control structures require { } braces
-- Use == for comparison, = is assignment in if statements
+| Class            | Constructor Signature                | Notes                                                                                                                                 |
+| ---------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `Error`          | `Error(message, what?, extra?)`      | Base class for all exceptions; `.File`, `.Line`, `.Stack` populated automatically                                                     |
+| `ValueError`     | `ValueError(message, what?, extra?)` | Wrong value type or out-of-range argument                                                                                             |
+| `TypeError`      | `TypeError(message, what?, extra?)`  | Wrong object type passed to a function or operator                                                                                    |
+| `OSError`        | `OSError(code?)`                     | OS-level I/O failure; `code` is a numeric Windows error code (defaults to `A_LastError`); sets `.Number` and `.Message` automatically |
+| `MemoryError`    | `MemoryError(message?)`              | Memory allocation failure                                                                                                             |
+| `UnsetError`     | `UnsetError(message, what?)`         | Uninitialized variable or unset function parameter                                                                                    |
+| `UnsetItemError` | `UnsetItemError(message, what?)`     | Array index or Map key not found                                                                                                      |
+| `MemberError`    | `MemberError(message, what?)`        | Property or method does not exist on an object                                                                                        |
+| `IndexError`     | `IndexError(message, what?)`         | Array index out of bounds                                                                                                             |
+| `KeyError`       | `KeyError(message, what?)`           | Map key absent when direct access `m[k]` is used                                                                                      |
+| `TargetError`    | `TargetError(message, what?)`        | Target window or control not found                                                                                                    |
 
-ERROR CLASSIFICATION SYSTEM:
+### Error Object Properties
 
-- CRITICAL: Script won't run, immediate fix required
-- HIGH: Runtime errors, unexpected behavior
-- MEDIUM: Warnings, potential issues
-- LOW: Style issues, optimization opportunities </MODULE_OVERVIEW>
+| Property   | Type    | Notes                                                 |
+| ---------- | ------- | ----------------------------------------------------- |
+| `.Message` | String  | Human-readable description — always present           |
+| `.What`    | String  | Name of the function/method that threw                |
+| `.Extra`   | String  | Supplementary information, if provided                |
+| `.File`    | String  | Full path to the source file where the error occurred |
+| `.Line`    | Integer | Line number in the source file                        |
+| `.Stack`   | String  | Multi-line call-stack trace string                    |
 
-<ERROR_DETECTION_SYSTEM>
+### Exception Control Flow
 
-<EXPLICIT_TRIGGERS> Reference this module when user mentions: "error",
-"mistake", "wrong", "broken", "fail", "crash", "exception", "debug",
-"troubleshoot", "syntax error", "runtime error", "undefined", "uninitialized",
-"missing", "invalid", "not working", "unexpected behavior", "throws", "catch",
-"try" </EXPLICIT_TRIGGERS>
+| Keyword / Function | Syntax                              | Notes                                                                          |
+| ------------------ | ----------------------------------- | ------------------------------------------------------------------------------ |
+| `throw`            | `throw ExpressionOrObject`          | Throws any value; `Error`-derived objects gain `.File`/`.Line` automatically   |
+| `try`              | `try { ... }`                       | Guards the block; jumps to matching `catch` on exception                       |
+| `catch`            | `catch [ErrorClass] as varName { }` | Type clause is optional; most-specific subclass must come **first**            |
+| `finally`          | `finally { }`                       | Always runs after try/catch regardless of outcome — use for guaranteed cleanup |
+| `OnError()`        | `OnError(callback, addRemove?)`     | Register global uncaught-exception handler; call before any throwable code     |
 
-<IMPLICIT_TRIGGERS> Reference this module when user describes:
+### Supporting Functions Used in Error Patterns
 
-COMPILATION_ISSUES:
+| Function          | Signature                                              | Notes                                                                          |
+| ----------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `Type()`          | `Type(value)`                                          | Returns the type name as a string — use in OnError to identify exception class |
+| `FormatTime()`    | `FormatTime(time?, format?)`                           | Format timestamps for crash logs                                               |
+| `FileAppend()`    | `FileAppend(text, filename, encoding?)`                | Append structured entries to persistent crash log                              |
+| `MouseGetPos()`   | `MouseGetPos(&x?, &y?, &win?, &ctrl?)`                 | All four output parameters require `&` prefix                                  |
+| `ProcessExist()`  | `ProcessExist(pidOrName?)`                             | Returns PID if running, 0 if not — use in completion-check timers              |
+| `Run()`           | `Run(target, workingDir?, options?, &pidVarName?)`     | Non-blocking process launch; capture PID via `&pidVarName`                     |
+| `RunWait()`       | `RunWait(target, workingDir?, options?, &pidVarName?)` | Blocking launch — freezes GUI; prefer `Run()` + timer for GUI scripts          |
+| `StrSplit()`      | `StrSplit(string, delimiters?, omitChars?, maxParts?)` | Returns Array; replaces v1 `Loop, Parse`                                       |
+| `WinActivate()`   | `WinActivate(winTitle?, ...)`                          | Bring target window to foreground before sending input                         |
+| `WinWaitActive()` | `WinWaitActive(winTitle?, ..., timeout?)`              | Block until window is active — pair with `WinActivate()`                       |
+| `ControlSend()`   | `ControlSend(keys, control?, winTitle?, ...)`          | Send keystrokes to a specific control without activating the window            |
 
-- "Script won't start" → Syntax or compilation errors
-- "Parse error" → Missing brackets, quotes, or syntax issues
-- "Unknown command" → v1 syntax used in v2 context
-- "This line does not contain a recognized action" → Command syntax errors
+## AHK V2 CONSTRAINTS
 
-RUNTIME_ISSUES:
+- `:=` is always assignment; `=` in an expression is always case-insensitive
+  string comparison; never use `=` to assign — the script runs without error but
+  produces wrong values silently.
+- All AHK built-in commands require function syntax: parentheses, quoted string
+  arguments. `MsgBox text` is a parse error; `MsgBox("text")` is correct.
+- `%Var%` inside quoted strings or expressions is never variable expansion in v2
+  — it resolves to a literal string. Use `Var` directly in expressions or
+  concatenate with `.`.
+- All functions and hotkeys have **local scope by default** — global variables
+  referenced inside them must be declared with `global varName`; omitting this
+  causes UnsetError at runtime.
+- `ErrorLevel` is removed in v2 — it is never set by built-in functions.
+  Checking it produces UnsetError or always-false logic. Use `try/catch as err`
+  exclusively.
+- Fat-arrow functions `=>` accept exactly one expression, never a brace-enclosed
+  block of statements — using `() => { multiple; lines }` is a parse error.
+- `new ClassName()` is invalid in AHK v2 under any circumstances — instantiate
+  by calling the class: `obj := MyClass()`.
+- `catch` clauses must be ordered **most-specific subclass first** — a broad
+  `catch Error` placed before `catch NetworkError` swallows all typed
+  exceptions, preventing targeted recovery.
+- `OnError()` must be registered **before** any throwable code — exceptions
+  thrown during initialization are not captured by a handler registered
+  afterward.
+- `return` and its value must appear on the **same physical line** — a line
+  break between them is parsed as a bare `return` followed by a stray expression
+  (parse error or dead code).
+- `#HotIf` replaces `#If` — using the old directive causes the context block to
+  be silently ignored; hotkeys fire unconditionally.
 
-- "Variable not assigned" → Uninitialized variable or scope issues
-- "Script suddenly stops" → Runtime exceptions
-- "Unexpected results" → Logic or operator errors
-- "Function not found" → Typo or missing function definition
+Safe-access priority order for exception handling:
 
-BEHAVIOR_ISSUES:
+1. `??` null-coalescing — one-line resolution for unset variables, never throws
+2. `try/catch as err { }` — when the exception carries diagnostic information
+   needed for recovery
+3. `try/catch ErrorClass as err { }` — typed catch for branching on specific
+   failure categories
+4. `OnError(handler)` — last-resort net for uncaught exceptions; not a
+   substitute for local try/catch
 
-- "Hotkey not working" → Context or syntax issues
-- "GUI elements missing" → Creation or event binding errors
-- "File operations failing" → Path or permission issues
-- "Memory problems" → Resource leaks or infinite loops
+Pair every prohibition with its positive alternative:
 
-MIGRATION_ISSUES:
+- ✗ `x = 5` — silent case-insensitive comparison, not assignment
+- ✓ `x := 5` — unambiguous assignment in all contexts
+- ✗ `if (ErrorLevel)` — variable never set in v2; always UnsetError or wrong
+- ✓ `try { risky() } catch as err { handle(err) }` — explicit, typed exception
+  capture
+- ✗ `obj := new MyClass()` — `new` keyword invalid in v2
+- ✓ `obj := MyClass()` — direct class call invokes `__New` correctly
+- ✗ `fn := (x) => { doA(x); return doB(x) }` — multi-line fat-arrow is a parse
+  error
+- ✓ Named function with `{ }` braces for multi-statement logic
 
-- "Worked in v1 but not v2" → Version compatibility problems
-- "Old script broken" → Legacy syntax usage
-- "Different behavior" → Changed default behaviors </IMPLICIT_TRIGGERS>
+## TIER 1 — Syntax, Built-in Variable and Escaping Errors
 
-</ERROR_DETECTION_SYSTEM>
+> METHODS COVERED: `MsgBox()` · `Run()` · `A_Clipboard` · `A_ScreenWidth` ·
+> `A_Index`
 
-<ASSIGNMENT_OPERATORS>
+The most common first-contact errors when writing or migrating AHK v2 code are
+purely syntactic: wrong assignment operator, command-style function calls
+without parentheses, percent-sign variable expansion, and missing `A_` prefixes
+on built-ins. These errors are CRITICAL severity — the script refuses to run or
+produces immediately wrong output. Every item in this tier is a direct v1 habit
+that must be unlearned.
 
-### Incorrect Use of = for Assignment
+```ahk
+; ── ASSIGNMENT OPERATOR ──────────────────────────────────────────────────────
 
-Error Pattern: `x = 5 + 2` (v1 style) AHK v2 Error: Syntax error or unexpected
-assignment behavior Solution: Use `:=` for all expression assignments
-
-```cpp
-; ❌ WRONG - v1 syntax
-x = 5 + 2
-
-; ✅ CORRECT - v2 syntax
+; ✓ := is the only assignment operator in v2 expressions
 x := 5 + 2
-```
 
-Prevention: Always use `:=` for assignment, `=` only in legacy command syntax
-contexts </ASSIGNMENT_OPERATORS>
+; ✗ = alone is case-insensitive string comparison, never assignment
+; x = 5 + 2   ; → silent logic error — condition result discarded
 
-<FUNCTION_SYNTAX>
+; ── FUNCTION CALL SYNTAX ─────────────────────────────────────────────────────
 
-### Legacy Command Syntax in Function Calls
-
-Error Pattern: `MsgBox Hello, World!` or `Run notepad.exe` AHK v2 Error: Syntax
-error or "unknown command" Solution: Use function syntax with parentheses and
-quotes
-
-```cpp
-; ❌ WRONG - v1 command style
-MsgBox Hello, World!
-Run notepad.exe C:\file.txt
-
-; ✅ CORRECT - v2 function style
+; ✓ All built-ins are functions in v2: parentheses + quoted strings required
 MsgBox("Hello, World!")
-Run("notepad.exe", "C:\file.txt")
-```
+Run('notepad.exe "C:\file.txt"')
 
-Cross-Reference: See Module_Instructions.md for complete function conversion
-patterns </FUNCTION_SYNTAX>
+; ✗ v1 command-style — parse error in v2
+; MsgBox Hello, World!   ; → "Unknown command"
+; Run notepad.exe        ; → "Unknown command"
 
-<CONTROL_FLOW_CONDITIONS>
+; ── SPACE BEFORE PARENTHESIS ─────────────────────────────────────────────────
 
-### Missing Parentheses Around Control-Flow Conditions
-
-Error Pattern: `if x == 5` or `while count > 0` AHK v2 Error: Parse error,
-missing operator Solution: Wrap every condition in parentheses
-
-```cpp
-; ❌ WRONG - missing parentheses
-if x == 5
-    MsgBox("Found")
-while count > 0
-    count--
-
-; ✅ CORRECT - proper parentheses
-if (x == 5)
-    MsgBox("Found")
-while (count > 0)
-    count--
-```
-
-Note: AHK v2 requires parentheses around all control-flow conditions
-</CONTROL_FLOW_CONDITIONS>
-
-<FUNCTION_SPACING>
-
-### Space Before Function Parenthesis
-
-Error Pattern: `MyFunc (param)` or `MsgBox ("Hello")` AHK v2 Error: "Missing
-operator" or parse error Solution: Remove space between function name and
-parentheses
-
-```cpp
-; ❌ WRONG - space before parenthesis
-MyFunc (param)
-MsgBox ("Hello World")
-
-; ✅ CORRECT - no space
+; ✓ Function name and opening parenthesis must be adjacent — no space
 MyFunc(param)
 MsgBox("Hello World")
-```
 
-Prevention: Function calls must have no space before the opening parenthesis
-</FUNCTION_SPACING>
+; ✗ Space before parenthesis — parse error
+; MyFunc (param)          ; → "Missing operator"
+; MsgBox ("Hello World")  ; → parse error
 
-<PERCENT_SIGNS>
+; ── PERCENT SIGNS ────────────────────────────────────────────────────────────
 
-### Misplaced or Missing Percent Signs (%)
-
-Error Pattern: `MsgBox("Value is %Var%")` or `result := %Var% + 1` AHK v2 Error:
-Literal text interpretation or syntax error Solution: Remove percent signs in
-expressions, use concatenation
-
-```cpp
-; ❌ WRONG - v1 percent style
-MsgBox("Value is %Var%")
-result := %Var% + 1
-
-; ✅ CORRECT - v2 direct variable usage
+; ✓ Variables are used directly in expressions — no percent signs
 MsgBox("Value is " . Var)
 result := Var + 1
-```
 
-Note: Percent signs only used in legacy command contexts, not expressions
-</PERCENT_SIGNS>
-
-## TIER 1.5: Built-in Variable and Escaping Errors
-
-<BUILTIN_VARIABLES>
-
-### Forgotten A\_ Prefix on Built-in Variables
-
-Error Pattern: `Clipboard := text` or `ScreenWidth` without prefix AHK v2 Error:
-"Variable has not been assigned a value" Solution: Add A\_ prefix to all
-built-in variables
-
-```cpp
-; ❌ WRONG - missing A_ prefix
-Clipboard := "Hello"
-width := ScreenWidth
-index := Index
-
-; ✅ CORRECT - proper A_ prefix
-A_Clipboard := "Hello"
-width := A_ScreenWidth
-index := A_Index
-```
-
-Note: All built-in variables require the A\_ prefix in v2 </BUILTIN_VARIABLES>
-
-<CHARACTER_ESCAPING>
-
-### Incorrectly Escaping Characters Inside Strings
-
-Error Pattern: Missing backticks for literal % signs or unnecessary escapes AHK
-v2 Error: String parsing errors or unexpected behavior Solution: Escape % as `%
-and avoid unnecessary backticks
-
-```cpp
-; ❌ WRONG - unescaped percent
+; ✓ % inside a quoted string is always a literal percent — no escape needed
 MsgBox("Progress: 50%")
 
-; ❌ WRONG - unnecessary comma escape
-MsgBox("Hello`, World")
+; ✗ v1 percent expansion — Var is treated as literal text
+; MsgBox("Value is %Var%")   ; → displays "%Var%" literally
+; result := %Var% + 1        ; → syntax error
 
-; ✅ CORRECT - proper escaping
-MsgBox("Progress: 50`%")
-MsgBox("Hello, World")  ; Commas don't need escape in expression strings
+; ✗ Unnecessary comma escape inside expression strings
+; MsgBox("Hello`, World")    ; → commas never need escaping in v2 strings
+
+; ── A_ PREFIX ON BUILT-IN VARIABLES ─────────────────────────────────────────
+
+; ✓ All built-in variables require the A_ prefix in v2
+A_Clipboard := "Hello"
+width  := A_ScreenWidth
+index  := A_Index
+
+; ✗ Missing A_ prefix — unset variable error at runtime
+; Clipboard := "Hello"   ; → assigns to a user variable, never the clipboard
+; width := ScreenWidth   ; → UnsetError: "Variable has not been assigned a value"
 ```
 
-Prevention: Only escape characters that have special meaning in the current
-context </CHARACTER_ESCAPING>
+## TIER 2 — Scope, Control Flow and Return Statement Errors
 
-## TIER 2: Runtime Errors
+> METHODS COVERED: `global` declaration · `??` null-coalescing operator
 
-<UNINITIALIZED_VARIABLES>
+Errors in this tier arise once the script starts executing: uninitialized
+variables, incorrect variable scope inside hotkeys and functions, missing braces
+around multi-line blocks, and v1-style return syntax. These are HIGH severity —
+the script runs but produces wrong results or throws UnsetError at the point of
+first use.
 
-### Reading Uninitialized Variables
+```ahk
+; ── UNINITIALIZED VARIABLES ──────────────────────────────────────────────────
 
-Error Pattern: Using variables before assignment AHK v2 Error: "Variable
-'VarName' has not been assigned a value" Solution: Initialize variables before
-use or use null coalescing
+; ✓ Initialize before use; ?? coalesces unset to a default in one expression
+count  := 0
+result := count ?? 0   ; Safe: returns 0 if count is unset
 
-```cpp
-; ❌ WRONG - uninitialized variable
-if (count > 0) {
-    ; count was never set
-}
+; ✗ Reading before assignment — UnsetError at the if condition
+; if (count > 0)   ; → "Variable 'count' has not been assigned a value"
 
-; ✅ CORRECT - initialized variable
-count := 0
-if (count > 0) {
-    ; Safe to use
-}
+; ── VARIABLE SCOPE IN HOTKEYS / FUNCTIONS ────────────────────────────────────
 
-; ✅ ALTERNATIVE - null coalescing
-result := count ?? 0  ; Use 0 if count is unset
-```
-
-Cross-Reference: See Module_Classes.md for proper class property initialization
-</UNINITIALIZED_VARIABLES>
-
-<VARIABLE_SCOPE>
-
-### Variable Scope and Hotkeys as Functions
-
-Error Pattern: Referencing global variables in hotkeys without declaration AHK
-v2 Error: "Variable 'VarName' has not been assigned a value" Solution: Declare
-global variables explicitly in functions/hotkeys
-
-```cpp
-; ❌ WRONG - accessing global without declaration
+; ✓ Declare global inside the function/hotkey body that needs access
 globalCounter := 0
-F1:: {
-    globalCounter := globalCounter + 1  ; Error: not in scope
-}
 
-; ✅ CORRECT - declare global in function
-globalCounter := 0
 F1:: {
     global globalCounter
-    globalCounter := globalCounter + 1
+    globalCounter += 1
 }
-```
 
-Note: All functions and hotkeys have local scope by default in v2
-</VARIABLE_SCOPE>
+; ✗ Hotkeys and functions are local by default — global not visible without declaration
+; F1:: {
+;     globalCounter += 1   ; → UnsetError: globalCounter not in local scope
+; }
 
-<CONTROL_STRUCTURES>
+; ── MISSING CURLY BRACES ─────────────────────────────────────────────────────
 
-### Missing Curly Braces in Code Blocks
-
-Error Pattern: Multi-line if/for/while without braces AHK v2 Error: Only first
-line executes conditionally Solution: Always use braces for multi-line blocks
-
-```cpp
-; ❌ WRONG - missing braces
-if (x > 10)
-    MsgBox("High")
-    MsgBox("Done")  ; Always executes
-
-; ✅ CORRECT - proper braces
+; ✓ Braces required for multi-line blocks — all statements execute conditionally
 if (x > 10) {
     MsgBox("High")
-    MsgBox("Done")  ; Only executes if condition true
+    MsgBox("Done")   ; inside braces — only runs when condition is true
 }
-```
 
-Cross-Reference: See Module_Instructions.md for control flow patterns
-</CONTROL_STRUCTURES>
+; ✗ Without braces only the first line is conditional
+; if (x > 10)
+;     MsgBox("High")
+;     MsgBox("Done")   ; → always executes regardless of condition
 
-## TIER 2.5: Function and Return Statement Errors
+; ── RETURN STATEMENT SYNTAX ──────────────────────────────────────────────────
 
-<RETURN_COMMA>
-
-### Return with a Comma (return, value)
-
-Error Pattern: `return, value` (v1 style) AHK v2 Error: Parse error Solution:
-Remove comma from return statements
-
-```cpp
-; ❌ WRONG - v1 return syntax
-return, total
-
-; ✅ CORRECT - v2 return syntax
+; ✓ return and its value must be on the same physical line
 return total
-```
 
-Note: Commas after return are v1 holdovers and invalid in v2 </RETURN_COMMA>
-
-<RETURN_SPLIT_LINES>
-
-### Splitting return and its value across two lines
-
-Error Pattern: Line break between `return` and return value AHK v2 Error: Parse
-error or dead code Solution: Keep return and value on same line
-
-```cpp
-; ❌ WRONG - split across lines
-return
-result
-
-; ✅ CORRECT - same line
-return result
-
-; ✅ ALTERNATIVE - assign first
-finalResult := result
+; ✓ Assign to a variable first, then return — readable and safe
+finalResult := BuildResult()
 return finalResult
-```
 
-Critical: `return` must appear on the same physical line as the value being
-returned </RETURN_SPLIT_LINES>
+; ✗ v1 comma after return — parse error in v2
+; return, total   ; → parse error
 
-<FAT_ARROW_MISUSE>
+; ✗ Line break between return and value — bare return executes, value is dead code
+; return
+; result          ; → never reached; function returns empty
 
-### Misusing Fat-Arrow (=>) for Multi-line Logic
+; ── FAT-ARROW FUNCTIONS ──────────────────────────────────────────────────────
 
-Error Pattern: Using `=>` with braces or multiple statements AHK v2 Error: Parse
-errors or brittle code Solution: Use traditional function syntax for multi-line
-code
+; ✓ Fat-arrow is valid for a single expression only
+onClick := () => MsgBox("Hi")
+double  := (x) => x * 2
 
-```cpp
-; ❌ WRONG - fat arrow with braces
-onClick => { MsgBox("Hi"); doMore() }
-
-; ✅ CORRECT - traditional function for multi-line
-onClick() {
+; ✓ Multiple statements require a named function with braces
+HandleClick() {
     MsgBox("Hi")
-    doMore()
+    DoMore()
 }
 
-; ✅ CORRECT - fat arrow for single expression
-onClick => MsgBox("Hi")
+; ✗ Fat-arrow with brace block — parse error
+; onClick := () => { MsgBox("Hi"); DoMore() }   ; → parse error
 ```
 
-Rule: Fat-arrow functions are for single-line expressions only
-</FAT_ARROW_MISUSE>
+## TIER 3 — Logic, Operator, Event and Callback Errors
 
-## TIER 3: Logic and Operator Errors
+> METHODS COVERED: `StrSplit()` · `Loop Read` · `.Bind()` · `WinActivate()` ·
+> `WinWaitActive()` · `ControlSend()` · `Send()` · `SendInput()`
 
-<COMPARISON_OPERATORS>
+These are HIGH-severity logic errors that arise from operator confusion, v1 loop
+syntax, and missing callback binding — the script compiles and runs but produces
+wrong results or fires in the wrong window. The operator distinction (`=` vs
+`==` vs `:=`) is a frequent source of subtle bugs because all three forms are
+syntactically legal in v2.
 
-### Wrong Comparison Operator in if
+```ahk
+; ── COMPARISON OPERATORS ─────────────────────────────────────────────────────
 
-Error Pattern: Using `=` for comparison instead of `==` AHK v2 Error: Assignment
-occurs instead of comparison Solution: Use `==` for equality comparison
+; ✓ == is case-sensitive string comparison — use when case matters
+if (x == "hello")       ; matches only exact lowercase "hello"
+    MsgBox("Exact match")
 
-```cpp
-; ❌ WRONG - assignment instead of comparison
-if (x = 5) {  ; This assigns 5 to x
-    ; Always executes (5 is truthy)
-}
+; ✓ = is case-insensitive string comparison — intentional when case is irrelevant
+if (x = "HELLO")        ; matches "hello", "Hello", "HELLO", etc.
+    MsgBox("Case-insensitive match")
 
-; ✅ CORRECT - proper comparison
-if (x == 5) {  ; This compares x to 5
-    ; Only executes if x equals 5
-}
-```
+; ✗ Confusing = with := — = never assigns; using it here creates a comparison, not a store
+; x = 5   ; → evaluates "does x equal 5?", discards the result; x is still unset
 
-Additional: Use `=` for case-insensitive string comparison when needed
-</COMPARISON_OPERATORS>
+; ── LOOP SYNTAX ──────────────────────────────────────────────────────────────
 
-<LOOP_SYNTAX>
-
-### Legacy Loop Commands Instead of for...in
-
-Error Pattern: `Loop, Parse, Str` or `Loop, Read, file.txt` AHK v2 Error:
-"Unknown command" or deprecated warnings Solution: Use v2 loop syntax and
-methods
-
-```cpp
-; ❌ WRONG - v1 loop syntax
-Loop, Parse, Str, ,
-    MsgBox(A_LoopField)
-
-; ✅ CORRECT - v2 for...in syntax
+; ✓ v2 string splitting — StrSplit returns an Array, iterate with for...in
 for index, part in StrSplit(Str, ",") {
     MsgBox(part)
 }
 
-; ❌ WRONG - v1 file reading
-Loop, Read, myfile.txt
+; ✓ v2 file-reading loop — Loop Read is the correct construct for line iteration
+Loop Read, "myfile.txt" {
     MsgBox(A_LoopReadLine)
-
-; ✅ CORRECT - v2 file operations
-for lineNum, lineText in FileOpen("myfile.txt") {
-    MsgBox(lineText)
 }
-```
 
-Cross-Reference: See Module_Arrays.md for advanced iteration patterns
-</LOOP_SYNTAX>
+; ✗ v1 Loop Parse command syntax — "Unknown command" in v2
+; Loop, Parse, Str, ,
+;     MsgBox(A_LoopField)   ; → parse error
 
-## TIER 3.5: Event and Callback Errors
+; ✗ FileOpen does not support for-in line iteration
+; for lineNum, lineText in FileOpen("myfile.txt")
+;     MsgBox(lineText)   ; → MemberError: no __Enum on file object
 
-<CALLBACK_BINDING>
+; ── CALLBACK BINDING ─────────────────────────────────────────────────────────
 
-### Forgetting to Bind Callbacks with .Bind(this)
-
-Error Pattern: Passing unbound method references to events or timers AHK v2
-Error: "this has not been assigned a value" in callback Solution: Use
-.Bind(this) for all method callbacks
-
-```cpp
-; ❌ WRONG - unbound method reference
-button.OnEvent("Click", MyGui.ButtonHandler)
-SetTimer(MyClass.TimerMethod, 1000)
-
-; ✅ CORRECT - properly bound callbacks
+; ✓ .Bind(this) propagates the instance reference into the callback context
 button.OnEvent("Click", MyGui.ButtonHandler.Bind(MyGui))
 SetTimer(MyClass.TimerMethod.Bind(MyClass), 1000)
 
-; ✅ ALTERNATIVE - use instance reference
+; ✓ Inside a method, bind to the current instance
 button.OnEvent("Click", this.ButtonHandler.Bind(this))
-```
 
-Critical: GUI events and timers lose `this` context unless explicitly bound
-</CALLBACK_BINDING>
+; ✗ Unbound method reference — this is unset when the callback fires
+; button.OnEvent("Click", MyGui.ButtonHandler)       ; → UnsetError: "this has not been assigned"
+; SetTimer(MyClass.TimerMethod, 1000)                ; → same UnsetError on first fire
 
-<SEND_MODE_ERRORS>
+; ── SEND MODE AND WINDOW TARGETING ───────────────────────────────────────────
 
-### Wrong Send Mode for Target Window
+; ✓ Choose Send variant based on target application requirements
+SendInput("Hello World")    ; Most modern apps
+SendPlay("Hello World")     ; Games and stubborn apps
+SendEvent("Hello World")    ; Legacy applications
 
-Error Pattern: Using Send() when target window requires different mode AHK v2
-Error: Keys don't register in target application Solution: Try different Send
-variants based on target window
-
-```cpp
-; ❌ WRONG - basic Send may not work for all windows
-Send("Hello World")
-
-; ✅ CORRECT - try different modes for different targets
-SendInput("Hello World")    ; For most modern apps
-SendPlay("Hello World")     ; For games and stubborn apps
-SendEvent("Hello World")    ; For legacy applications
-```
-
-Note: Games and UAC-elevated apps often require specific Send modes
-</SEND_MODE_ERRORS>
-
-<WINDOW_TARGETING>
-
-### Sending Input to Wrong Window/Control
-
-Error Pattern: Automation executes while wrong window is active AHK v2 Error:
-Input goes to unexpected application Solution: Use window activation and
-control-specific functions
-
-```cpp
-; ❌ WRONG - assumes correct window is active
-Send("Hello")
-
-; ✅ CORRECT - ensure target window is active
+; ✓ Always ensure correct window is active before sending, or target the control directly
 WinActivate("MyApp")
 WinWaitActive("MyApp")
 Send("Hello")
 
-; ✅ BETTER - target specific control
+; ✓ Preferred: target a specific control — no window activation required
 ControlSend("Hello", "Edit1", "MyApp")
+
+; ✗ Bare Send with no targeting — keystrokes go to whichever window has focus
+; Send("Hello")   ; → may type into the wrong application
 ```
 
-Prevention: Always verify target window before sending input </WINDOW_TARGETING>
+## TIER 4 — Context, Hotkey, Automation and Path Errors
 
-## TIER 4: Context and Feature Errors
+> METHODS COVERED: `#HotIf` · `Gui()` · `.Add()` · `.Show()` · `Run()` ·
+> `RunWait()` · `SetTimer()` · `ProcessExist()` · `FileRead()` · `FileSelect()`
 
-<HOTKEY_SYNTAX>
+MEDIUM-severity errors that prevent entire feature areas from working: wrong
+hotkey context directive, legacy GUI command syntax, missing string quotes
+around Send arguments, blocking calls that freeze the GUI, and hard-coded paths
+that break on any machine other than the developer's. These errors are typically
+silent at parse time but immediately visible at runtime.
 
-### Hotkey/Hotstring Syntax Changes
+```ahk
+; ── HOTKEY CONTEXT DIRECTIVE ─────────────────────────────────────────────────
 
-Error Pattern: Using `#If` instead of `#HotIf` or missing braces AHK v2 Error:
-Context not working or syntax errors Solution: Use v2 hotkey syntax with proper
-context
-
-```cpp
-; ❌ WRONG - v1 syntax
-#If WinActive("MyWindow")
-F1::MsgBox("Context hotkey")
-
-; ✅ CORRECT - v2 syntax
+; ✓ v2 context-sensitive hotkey — #HotIf with braces around multi-line body
 #HotIf WinActive("MyWindow")
 F1:: {
     MsgBox("Context hotkey")
 }
-```
+#HotIf   ; reset context
 
-Note: Multi-line hotkey code must be enclosed in braces </HOTKEY_SYNTAX>
+; ✗ v1 directive — silently ignored in v2; hotkey fires unconditionally
+; #If WinActive("MyWindow")   ; → directive not recognized in v2
+; F1::MsgBox("Context hotkey")
 
-<GUI_SYNTAX>
+; ── GUI CREATION ─────────────────────────────────────────────────────────────
 
-### Old GUI Command Syntax
-
-Error Pattern: `Gui, Add, Edit` or `Gui, Show` AHK v2 Error: "This class does
-not support" or syntax errors Solution: Use Gui object methods
-
-```cpp
-; ❌ WRONG - v1 command style
-Gui, Add, Edit, vMyEdit
-Gui, Show, , Title
-
-; ✅ CORRECT - v2 object style
-gui := Gui()
+; ✓ v2 object-based GUI — constructor at creation, methods for controls and display
+gui := Gui("", "Title")
 gui.Add("Edit", "vMyEdit")
-gui.Show("", "Title")
-```
+gui.Show()
 
-Cross-Reference: See Module_GUI.md for complete GUI patterns </GUI_SYNTAX>
+; ✗ v1 command-style GUI — "Unknown command" or "This class does not support" in v2
+; Gui, Add, Edit, vMyEdit   ; → parse error
+; Gui, Show, , Title        ; → parse error
 
-<STRING_LITERALS>
+; ── STRING QUOTING IN SEND ───────────────────────────────────────────────────
 
-### Missing Quotes Around String Literals
-
-Error Pattern: `Send({Media_Play_Pause})` without quotes AHK v2 Error: "Missing
-propertyname" or object literal errors Solution: Quote all string literals in
-function calls
-
-```cpp
-; ❌ WRONG - missing quotes
-Send({Media_Play_Pause})
-
-; ✅ CORRECT - proper string quoting
+; ✓ Keys must be quoted strings — bare braces are object literal syntax
 Send("{Media_Play_Pause}")
-```
 
-Note: Braces without quotes are interpreted as object literals
-</STRING_LITERALS>
+; ✗ Missing quotes — AHK v2 parses {Media_Play_Pause} as an object literal
+; Send({Media_Play_Pause})   ; → "Missing propertyname" parse error
 
-## TIER 4.5: Hotstring and Automation Errors
+; ── HARD-CODED ABSOLUTE PATHS ────────────────────────────────────────────────
 
-<HOTSTRING_TRIGGERS>
-
-### Hotstrings That Are Too Short/Common
-
-Error Pattern: Very short triggers that fire during normal typing AHK v2 Error:
-Unwanted expansions during regular text entry Solution: Use longer, unique
-triggers or ending keys
-
-```cpp
-; ❌ WRONG - fires too often
-::id::identifier
-
-; ✅ CORRECT - longer, more specific
-::myid::identifier
-::btw::by the way
-
-; ✅ ALTERNATIVE - with ending keys
-:*:id::identifier  ; Requires ending character
-```
-
-Prevention: Pick triggers that won't accidentally fire during normal typing
-</HOTSTRING_TRIGGERS>
-
-<FILE_PATHS>
-
-### Hard-coding Absolute File Paths
-
-Error Pattern: Using fixed paths that only work on specific machines AHK v2
-Error: File not found errors on other systems Solution: Use relative paths and
-built-in variables
-
-```cpp
-; ❌ WRONG - hardcoded absolute path
-FileRead("C:\Users\Alice\Documents\config.txt")
-
-; ✅ CORRECT - use built-in path variables
+; ✓ Build paths from built-in path variables — works on any machine
 FileRead(A_MyDocuments . "\config.txt")
-FileRead(A_ScriptDir . "\settings.ini")
+FileRead(A_ScriptDir    . "\settings.ini")
 
-; ✅ ALTERNATIVE - prompt user
+; ✓ Prompt the user when the path cannot be known at write time
 configPath := FileSelect(1, , "Select config file")
 if (configPath)
     FileRead(configPath)
+
+; ✗ Hard-coded absolute path — file not found on any machine except the author's
+; FileRead("C:\Users\Alice\Documents\config.txt")   ; → OSError on all other machines
+
+; ── BLOCKING vs NON-BLOCKING CALLS ───────────────────────────────────────────
+
+; ✓ Non-blocking: Run() returns immediately; named function checks completion via timer
+Run("longprocess.exe",,, &pid)
+
+MonitorProcess(targetPid) {
+    if !ProcessExist(targetPid)
+        SetTimer(, 0)   ; Stop this timer — no more checks needed
+}
+SetTimer(MonitorProcess.Bind(pid), 100)   ; Poll every 100 ms
+; <!-- CONVERTED: replaced multi-line fat-arrow callback `() => { if (!ProcessExist(pid)) { SetTimer(, 0) } }` with named function + .Bind(pid); multi-line fat-arrow block bodies are invalid in AHK v2 -->
+
+; ✓ Auto-closing MsgBox for non-blocking user notification
+MsgBox("Process started", "Info", "T3")   ; Auto-closes after 3 seconds
+
+; ✗ RunWait blocks the entire script — GUI freezes until process exits
+; RunWait("longprocess.exe")   ; → GUI unresponsive for the entire duration
 ```
 
-Prevention: Build paths dynamically using A_ScriptDir, A_MyDocuments, etc.
-</FILE_PATHS>
+## TIER 5 — Exception Handling: try/catch, Custom Exceptions and OnError
 
-<BLOCKING_CALLS>
+> METHODS COVERED: `try/catch/finally/throw` · `OnError()` · `MouseGetPos()` ·
+> `SetTimer()` · `FileAppend()` · `FormatTime()` · `Type()` · `.Bind()` ·
+> `super.__New()`
 
-### Blocking vs Non-blocking Calls Confusion
+HIGH-severity errors in exception architecture: omitting `&` on output
+parameters, leaving operations unwrapped in try/catch, swallowing errors with
+empty catch blocks, throwing generic `Error` instead of typed subclasses, and
+failing to register a global safety net. This tier also covers the full custom
+exception hierarchy pattern and the `OnError` crash-log idiom.
 
-Error Pattern: Using blocking calls that halt script execution AHK v2 Error: GUI
-appears frozen or unresponsive Solution: Use non-blocking variants or
-asynchronous patterns
+```ahk
+; ── BYREF OUTPUT PARAMETERS ──────────────────────────────────────────────────
 
-```cpp
-; ❌ WRONG - blocking call freezes GUI
-RunWait("longprocess.exe")
+; ✓ Output parameters require & prefix — all four vars are populated by the function
+MouseGetPos(&x, &y, &win, &ctrl)
 
-; ✅ CORRECT - non-blocking with completion check
-pid := Run("longprocess.exe")
-SetTimer(() => {
-    if (!ProcessExist(pid)) {
-        ; Process completed
-        SetTimer(, 0)  ; Stop timer
-    }
-}, 100)
+; ✗ Missing & — output variables are never written; x and y remain unset
+; MouseGetPos(x, y)   ; → no error thrown, but x/y are silently empty
 
-; ✅ ALTERNATIVE - non-blocking MsgBox
-MsgBox("Process started", "Info", "T3")  ; Auto-close after 3 seconds
-```
+; ── SETTIMER SYNTAX ──────────────────────────────────────────────────────────
 
-Note: RunWait(), modal MsgBox(), and COM calls can block script flow
-</BLOCKING_CALLS>
-
-## TIER 5: Parameter and Reference Errors
-
-<BYREF_PARAMETERS>
-
-### Omitting & for ByRef Parameters
-
-Error Pattern: `MouseGetPos(x, y)` without reference indicators AHK v2 Error: No
-output or parameter errors Solution: Use `&` prefix for output parameters
-
-```cpp
-; ❌ WRONG - missing reference indicators
-MouseGetPos(x, y)
-
-; ✅ CORRECT - proper ByRef syntax
-MouseGetPos(&x, &y)
-```
-
-Note: Check function documentation for which parameters require `&`
-</BYREF_PARAMETERS>
-
-<SETTIMER_USAGE>
-
-### Incorrect SetTimer Usage
-
-Error Pattern: `SetTimer, MyFunc, 2000` (v1 style) AHK v2 Error: Syntax error or
-timer not working Solution: Use function reference or string name
-
-```cpp
-; ❌ WRONG - v1 syntax
-SetTimer, MyFunc, 2000
-
-; ✅ CORRECT - v2 function reference
+; ✓ SetTimer takes a function reference or string name
 SetTimer(MyFunc, 2000)
-
-; ✅ ALTERNATIVE - string reference
 SetTimer("MyFunc", 2000)
-```
 
-Note: For object methods, use `SetTimer(&Obj.Method, 1000)` </SETTIMER_USAGE>
+; ✓ Object methods require .Bind() so the correct instance is captured
+SetTimer(ObjRef.Method.Bind(ObjRef), 1000)
 
-## TIER 5.5: Exception Handling and Resource Management
+; ✗ v1 command syntax — "Unknown command" in v2
+; SetTimer, MyFunc, 2000   ; → parse error
 
-<MISSING_TRY_CATCH>
+; ── TRY / CATCH / FINALLY ────────────────────────────────────────────────────
 
-### No try...catch Around Risky Calls
-
-Error Pattern: Calling functions that can throw without exception handling AHK
-v2 Error: Uncaught exceptions terminate the script Solution: Wrap risky
-operations in try-catch blocks
-
-```cpp
-; ❌ WRONG - no exception handling
-content := FileRead("nonexistent.txt")
-
-; ✅ CORRECT - proper exception handling
+; ✓ Wrap risky calls; finally guarantees cleanup even when an exception fires
 try {
     content := FileRead("config.txt")
     ProcessContent(content)
@@ -702,313 +478,386 @@ try {
     MsgBox("Failed to read config: " . err.Message)
     UseDefaultConfig()
 }
-```
 
-Critical: v2 throws exceptions instead of setting ErrorLevel
-</MISSING_TRY_CATCH>
-
-<EMPTY_CATCH_BLOCKS>
-
-### Empty Catch Blocks That Swallow Exceptions
-
-Error Pattern: `catch { }` without any error handling AHK v2 Error: Silent
-failures, impossible debugging Solution: Always handle exceptions meaningfully
-
-```cpp
-; ❌ WRONG - swallows all errors silently
+; ✓ finally runs regardless of outcome — correct pattern for resource cleanup
+file := FileOpen("data.txt", "r", "UTF-8")
 try {
-    RiskyOperation()
-} catch {
-    ; Silent failure - debugging nightmare
+    content := file.Read()
+    ProcessContent(content)
+} finally {
+    file.Close()   ; Always executes — handle is never leaked
 }
 
-; ✅ CORRECT - proper error handling
-try {
-    RiskyOperation()
-} catch as err {
-    MsgBox("Operation failed: " . err.Message)
-    LogError(err)
-    ; Attempt recovery or graceful degradation
+; ✗ No try/catch around a throwable call — uncaught exception kills the script
+; content := FileRead("nonexistent.txt")   ; → OSError terminates script
+
+; ✗ Empty catch swallows all errors silently — impossible to debug
+; try {
+;     RiskyOperation()
+; } catch { }   ; → error is hidden; root cause is lost forever
+
+; ── CUSTOM EXCEPTION HIERARCHY ───────────────────────────────────────────────
+
+; ✓ Define domain-specific exception classes extending the built-in Error base
+class AppError extends Error {
+    __New(message, code := 0) {
+        super.__New(message)   ; populates .Message, .File, .Line automatically
+        this.Code := code
+    }
 }
+
+class NetworkError extends AppError {
+    __New(message, url := "", statusCode := 0) {
+        super.__New(message, statusCode)
+        this.URL        := url
+        this.StatusCode := statusCode
+    }
+}
+
+class ValidationError extends AppError {
+    __New(message, fieldName := "", value := "") {
+        super.__New(message, 422)
+        this.FieldName := fieldName
+        this.Value     := value
+    }
+}
+
+; ✓ Throw typed exceptions so callers can recover with precision
+FetchData(url) {
+    if !url
+        throw ValidationError("URL cannot be empty", "url", url)
+    ; ... HTTP logic ...
+    throw NetworkError("Connection refused", url, 503)
+}
+
+; ✓ Catch clauses ordered most-specific first — broad Error must come last
+try {
+    FetchData("https://example.com/api")
+} catch NetworkError as err {
+    MsgBox("Network [" . err.StatusCode . "]: " . err.Message
+         . "`nURL: " . err.URL)
+} catch ValidationError as err {
+    MsgBox("Bad input on '" . err.FieldName . "': " . err.Message)
+} catch AppError as err {
+    MsgBox("App error (code " . err.Code . "): " . err.Message)
+} catch Error as err {
+    MsgBox("Unexpected error: " . err.Message)   ; fallback for all others
+}
+
+; ✗ Generic throw loses all context — caller cannot distinguish failure categories
+; throw Error("something went wrong")   ; → caller can't branch on network vs validation
+
+; ── GLOBAL ERROR HANDLER (OnError) ───────────────────────────────────────────
+
+; ✓ Register as the very first executable statement — captures initialization throws
+OnError(GlobalCrashHandler)
+
+GlobalCrashHandler(err, mode) {
+    ; mode values: "Return" | "Exit" | "ExitApp"
+    static logPath := A_ScriptDir . "\crash.log"
+
+    timestamp := FormatTime(, "yyyy-MM-dd HH:mm:ss")
+    errType   := Type(err)                          ; e.g. "NetworkError", "Error"
+    location  := err.File . ":" . err.Line
+
+    entry := timestamp . " [" . errType . "] " . err.Message
+           . " @ " . location . "`n"
+
+    FileAppend(entry, logPath)
+
+    MsgBox("An unexpected error occurred.`n"
+         . "Details saved to: " . logPath, "Error", 16)
+
+    return 1   ; 1 = suppress default AHK crash dialog; 0 = show it afterward
+}
+
+; ✓ OnError stacks — multiple handlers can coexist; pass 0 to unregister
+; OnError(GlobalCrashHandler, 0)   ; remove when no longer needed
+
+; ✗ Registering OnError after startup code — early throws are missed entirely
+; ConnectToDatabase()    ; throws before handler is set
+; OnError(GlobalCrashHandler)   ; → handler never sees the database error
 ```
 
-Rule: Never use empty catch blocks without explanation </EMPTY_CATCH_BLOCKS>
+### Performance Notes
 
-## TIER 6: Version and Compatibility Errors
+**`try/catch` overhead:** The overhead of a `try` block on the happy path is
+negligible in AHK v2. The cost is paid only when an exception is actually thrown
+and caught — exception-path performance is irrelevant when the path is genuinely
+exceptional. Never use `try/catch` as a substitute for conditional checks on
+predictable outcomes (e.g., file existence) because the throw+catch cycle is
+measurably slower than `FileExist()` followed by a branch.
 
-<REQUIRES_DIRECTIVE>
+**`OnError` handler cost:** The `OnError` callback runs on the main thread in an
+already-faulted state. Keep the handler lightweight: write the log entry, show a
+single notification, return. Do not perform network calls, COM operations, or
+long loops inside an `OnError` handler — the script state is undefined and
+secondary exceptions may occur.
 
-### Missing #Requires Directive
+**Typed catch clause matching:** AHK v2 resolves `catch` clauses by `instanceof`
+check in order. Placing a broad `catch Error` first forces every exception —
+including typed subclasses — to be checked against it first. Ordering
+most-specific first both ensures correct recovery logic and marginally reduces
+matching work for the common case.
 
-Error Pattern: v2 script running under v1 interpreter AHK v2 Error: "This line
-does not contain a recognized action" Solution: Always specify version
-requirement
+**Custom exception class allocation:** Creating custom `Error` subclasses adds
+one object allocation per thrown exception. This is inconsequential on any
+exception path. The readability and recovery-precision benefit of typed
+exceptions far outweighs the allocation cost.
 
-```cpp
-; ✅ REQUIRED - version specification
+## TIER 6 — Version, Compatibility and Diagnostic Patterns
+
+> METHODS COVERED: `#Requires` · `Map()` · `FileOpen()` · `.Read()` · `.Close()`
+> · `ProcessExist()`
+
+<!-- merged: TIER 6+7, reason: TIER_7 "Advanced Diagnostic Patterns" (object literals, comma errors, infinite loops) are peer severity to TIER_6 version/compatibility patterns; merging keeps tier count at exactly 6 -->
+
+LOW-to-MEDIUM severity errors relating to version pinning, removed globals
+(`ErrorLevel`), the `new` keyword, object literal misuse, comma placement, and
+infinite-loop patterns. These errors are especially common in scripts ported
+from AHK v1 or generated by AI tools trained on mixed-version data.
+
+```ahk
+; ── #REQUIRES DIRECTIVE ───────────────────────────────────────────────────────
+
+; ✓ First line of every v2 script declares the minimum interpreter version
 #Requires AutoHotkey v2.0
 
-; Your v2 script code here
-```
+; ✗ No directive — script may run under v1 and produce cascading parse errors
+; (no directive)   ; → "This line does not contain a recognized action" under v1
 
-Prevention: First line of every v2 script should specify version
-</REQUIRES_DIRECTIVE>
+; ── ERRORLEVEL (REMOVED IN v2) ───────────────────────────────────────────────
 
-<DEPRECATED_VARIABLES>
-
-### Using Removed Global Variables (ErrorLevel, etc.)
-
-Error Pattern: Checking `ErrorLevel` after function calls AHK v2 Error: Variable
-may not be set or behave differently Solution: Use exceptions and return values
-
-```cpp
-; ❌ WRONG - relying on ErrorLevel
-FileRead("nonexistent.txt")
-if (ErrorLevel) {
-    ; ErrorLevel may not be set in v2
-}
-
-; ✅ CORRECT - use try/catch
+; ✓ Use try/catch — the only exception mechanism in v2
 try {
     content := FileRead("nonexistent.txt")
 } catch as err {
     MsgBox("Error: " . err.Message)
 }
-```
 
-Cross-Reference: See Module_ErrorHandling.md for complete exception patterns
-</DEPRECATED_VARIABLES>
+; ✗ ErrorLevel check — variable is never set by v2 functions; logic is always wrong
+; FileRead("nonexistent.txt")
+; if (ErrorLevel) { }   ; → ErrorLevel is unset; condition is always false or throws
 
-## TIER 6.5: Object-Oriented and Modern Patterns
+; ── INSTANTIATION WITHOUT new ────────────────────────────────────────────────
 
-<NEW_KEYWORD_USAGE>
-
-### Instantiating Classes with the new Keyword
-
-Error Pattern: Using `new ClassName()` syntax AHK v2 Error: "Unknown function"
-or skips custom \_\_New logic Solution: Instantiate classes by calling them
-directly
-
-```cpp
-; ❌ WRONG - using new keyword
-obj := new MyClass()
-
-; ✅ CORRECT - direct class call
+; ✓ Class instantiation is a direct function call in v2 — no new keyword
 obj := MyClass()
-```
 
-Note: Reserve `new` for rare low-level metaprogramming patterns
-</NEW_KEYWORD_USAGE>
+; ✗ new keyword — invalid in AHK v2; parse error or bypasses __New
+; obj := new MyClass()   ; → parse error
 
-<OBJECT_LITERAL_STORAGE>
+; ── OBJECT LITERALS vs MAP ───────────────────────────────────────────────────
 
-### Using Object Literals { ... } for Data Storage
-
-Error Pattern: Using `{}` instead of Map() for key-value data AHK v2 Error:
-Can't leverage Map methods, unpredictable expansion Solution: Use Map() or
-dedicated classes for data storage
-
-```cpp
-; ❌ WRONG - object literal for data
-settings := { theme: "dark", volume: 80 }
-
-; ✅ CORRECT - Map for key-value data
+; ✓ Map() for dynamic key-value storage — supports .Has(), .Get(), .Delete()
 settings := Map("theme", "dark", "volume", 80)
 
-; ✅ ALTERNATIVE - dedicated class
+; ✓ Dedicated class for structured data with fixed, named properties
 class Settings {
     __New() {
-        this.theme := "dark"
+        this.theme  := "dark"
         this.volume := 80
     }
 }
 settings := Settings()
-```
 
-Rule: Prefer Map() for dynamic key-value storage, classes for structured data
-</OBJECT_LITERAL_STORAGE>
+; ✗ Object literal as a general-purpose data container
+; settings := {theme: "dark", volume: 80}   ; → no .Has()/.Get()/.Delete() support
 
-<OOP_UNFAMILIARITY>
+; ── RESOURCE MANAGEMENT (OOP UNFAMILIARITY) ──────────────────────────────────
 
-### Object-Oriented Concepts Unfamiliarity
-
-Error Pattern: Not understanding object methods and lifecycle AHK v2 Error:
-Resource leaks, unclosed files, orphaned objects Solution: Learn OOP
-fundamentals and proper resource management
-
-```cpp
-; ❌ WRONG - not closing file object
-content := FileOpen("data.txt").Read()
-
-; ✅ CORRECT - proper resource management
-file := FileOpen("data.txt")
-content := file.Read()
-file.Close()
-
-; ✅ BETTER - using try/finally for cleanup
-file := FileOpen("data.txt")
+; ✓ Explicit try/finally guarantees file handle is closed even on exception
+file := FileOpen("data.txt", "r", "UTF-8")
 try {
     content := file.Read()
     ProcessContent(content)
 } finally {
-    file.Close()
+    file.Close()   ; Always runs — handle is never leaked
 }
-```
 
-Cross-Reference: See Module_Classes.md for complete OOP patterns
-</OOP_UNFAMILIARITY>
+; ✗ Chaining .Read() on a bare FileOpen result — handle is never closed
+; content := FileOpen("data.txt").Read()   ; → handle leaks; __Delete timing not guaranteed
 
-<AI_GENERATED_CODE>
+; ── OBJECT LITERAL SYNTAX ────────────────────────────────────────────────────
 
-### Using AI-Generated Code Blindly
-
-Error Pattern: Running AI output without validation AHK v2 Error: Mixed v1/v2
-syntax, deprecated patterns, logic errors Solution: Always validate and test
-AI-generated code
-
-```cpp
-; ❌ WRONG - AI mixing v1 and v2 syntax
-Send, %var%           ; v1 syntax
-MsgBox("Hello")       ; v2 syntax
-
-; ✅ CORRECT - validated v2 syntax
-Send(var)
-MsgBox("Hello")
-```
-
-Prevention: Treat AI as a draft, cross-check with v2 documentation
-</AI_GENERATED_CODE>
-
-## TIER 7: Advanced Diagnostic Patterns
-
-<OBJECT_LITERALS>
-
-### Object Literal Syntax Errors
-
-Error Pattern: Empty `{}` or missing property names AHK v2 Error: "Missing
-propertyname" in object literal Solution: Use proper object syntax or Map() for
-key-value storage
-
-```cpp
-; ❌ WRONG - incomplete object literal
-obj := { , value}
-
-; ✅ CORRECT - proper object syntax
+; ✓ Object literals require proper key: value pairs
 obj := {key: "value", setting: true}
 
-; ✅ ALTERNATIVE - Map for dynamic keys
+; ✓ Map() for dynamic or string-keyed data
 obj := Map("key", "value", "setting", true)
-```
 
-Cross-Reference: See Module_DataStructures.md for Map vs Object usage
-</OBJECT_LITERALS>
+; ✗ Malformed object literal — missing property name
+; obj := { , value}   ; → "Missing propertyname" parse error
 
-<COMMA_ERRORS>
+; ── COMMA AND ARGUMENT LIST ERRORS ───────────────────────────────────────────
 
-### Comma and Argument List Errors
-
-Error Pattern: Missing or extra commas in function calls AHK v2 Error: Parse
-errors or unexpected behavior Solution: Proper comma placement in argument lists
-
-```cpp
-; ❌ WRONG - missing comma
-MsgBox("Hello" "World")
-
-; ❌ WRONG - extra comma
-MsgBox("Hello",, 64)
-
-; ✅ CORRECT - proper comma usage
+; ✓ Separate arguments with exactly one comma each
 MsgBox("Hello", "World")
-MsgBox("Hello", 64)
-```
 
-Prevention: Count arguments and verify comma placement </COMMA_ERRORS>
+; ✓ Double comma skips an optional parameter (leaves it at its default)
+MsgBox("Hello",, 64)   ; Text="Hello", Title=default, Options=64
 
-<INFINITE_LOOPS>
+; ✗ Missing comma between string arguments — concatenation, not two args
+; MsgBox("Hello" "World")   ; → parse error or unintended concatenation
 
-### Infinite Loops and Performance Issues
+; ── INFINITE LOOPS ───────────────────────────────────────────────────────────
 
-Error Pattern: Loops without exit conditions or Sleep AHK v2 Error: Script
-hangs, high CPU usage Solution: Always include exit conditions and Sleep in long
-loops
-
-```cpp
-; ❌ WRONG - infinite loop without sleep
-while (true) {
-    ; Busy waiting, 100% CPU usage
-}
-
-; ✅ CORRECT - proper loop with sleep
+; ✓ Include an exit condition and Sleep() to yield execution
 counter := 0
 while (counter < 100) {
     ; Do work
     counter++
-    Sleep(10)  ; Yield execution
+    Sleep(10)   ; Yield — prevents 100% CPU burn
 }
+
+; ✗ Busy-wait with no exit condition or sleep — 100% CPU, script never responds
+; while (true) { }   ; → hangs entire thread; GUI becomes unresponsive
+
+; ── AI-GENERATED CODE VALIDATION ─────────────────────────────────────────────
+
+; ✓ Validated v2 syntax — every statement uses v2 function form
+Send(var)
+MsgBox("Hello")
+
+; ✗ AI mixing v1 commands and v2 functions in the same script
+; Send, %var%     ; → v1 syntax; "Unknown command" in v2
+; MsgBox("Hello") ; → v2 syntax; correct
+; (mixing causes cascade of parse errors)
 ```
 
-Prevention: Use counters, breaks, and Sleep() in long-running loops
-</INFINITE_LOOPS>
+## ANTI-PATTERNS
+
+| Pattern                              | Wrong                                    | Correct                                                    | LLM Common Cause                                                                       |
+| ------------------------------------ | ---------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Assignment with `=`                  | `x = 5 + 2`                              | `x := 5 + 2`                                               | AHK v1 training data: `=` was the assignment operator in v1 expressions                |
+| Percent-sign variable expansion      | `MsgBox("Value: %Var%")`                 | `MsgBox("Value: " . Var)`                                  | AHK v1 training data: `%Var%` was standard variable interpolation                      |
+| ErrorLevel check after function call | `Run("x.exe")` then `if ErrorLevel`      | `try { Run("x.exe") } catch as err { }`                    | AHK v1 training data: ErrorLevel was the universal return-status mechanism             |
+| Unbound method callback              | `button.OnEvent("Click", MyGui.Handler)` | `button.OnEvent("Click", MyGui.Handler.Bind(MyGui))`       | Cross-language habit: Python/JS closures capture `self`/`this` automatically           |
+| Empty catch block                    | `try { } catch { }`                      | `try { } catch as err { MsgBox(err.Message) }`             | Copy-paste habit from other languages; silences errors instead of handling them        |
+| Multi-line fat-arrow callback        | `fn := (x) => { doA(x); return doB(x) }` | Named function with `{ }` braces for multi-statement logic | Cross-language lambda habit: JS/Python allow multi-statement arrow/lambda bodies       |
+| `new` keyword for instantiation      | `obj := new MyClass()`                   | `obj := MyClass()`                                         | Cross-language habit: Java, C#, JS, Python all use `new` or a constructor call         |
+| Generic throw without typed class    | `throw Error("connection failed")`       | `throw NetworkError("connection failed", url, 503)`        | Missing AHK v2 exception hierarchy knowledge; only `Error` is known from training data |
+| Object literal for key-value storage | `data := {name: "Alice", age: 30}`       | `data := Map("name", "Alice", "age", 30)`                  | AHK v1 training data: object literals were the standard key-value container            |
+| `#If` context directive              | `#If WinActive("Title")`                 | `#HotIf WinActive("Title")`                                | AHK v1 training data: `#If` was the v1 context directive; renamed in v2                |
+
+## SEE ALSO
+
+> This module does NOT cover: COM-specific exception propagation and HRESULT
+> error codes → see Module_SystemAndCOM.md This module does NOT cover: GUI
+> event-binding errors and GUI-specific diagnostic patterns in depth → see
+> Module_GUI.md This module does NOT cover: Array and Map iteration error
+> patterns → see Module_Arrays.md and Module_DataStructures.md
+
+- `Module_Instructions.md` — Core AHK v2 syntax rules and validation patterns;
+  the canonical reference for operator precedence, expression syntax, and script
+  structure.
+- `Module_Classes.md` — `extends`, `super.__New()`, `__Delete`, and full OOP
+  lifecycle patterns; required reading before authoring custom exception
+  hierarchies.
+- `Module_GUI.md` — GUI object creation, event binding, and control-specific
+  error patterns that go beyond the quick reference in TIER 4.
+- `Module_Arrays.md` — Array indexing, iteration, and UnsetItemError patterns
+  from incorrect index access.
+- `Module_DataStructures.md` — Map vs Object decision guide and
+  `.Has()`/`.Get()` safe-access patterns referenced in TIER 6.
+- `Module_SystemAndCOM.md` — COM object lifecycle, `ComCall` error handling, and
+  HRESULT propagation patterns.
+- `Module_FileSystem.md` — FileOpen/FileRead exception patterns, encoding
+  errors, and file-handle lifecycle management.
 
 ## ERROR DIAGNOSTIC CHECKLIST
 
-<IMMEDIATE_CHECKS> When encountering any error:
+**Immediate checks** when encountering any error:
 
-1. ✓ Check #Requires directive is present and correct
-2. ✓ Verify all assignments use := not =
-3. ✓ Confirm all function calls have parentheses and quotes
-4. ✓ Check all variables are initialized before use
-5. ✓ Verify braces around multi-line blocks
-6. ✓ Confirm comparison uses == not =
-7. ✓ Check for ByRef parameters needing &
-8. ✓ Verify object properties have proper names
-9. ✓ Ensure no space before function parentheses
-10. ✓ Check A\_ prefix on built-in variables
-11. ✓ Verify return statements are on single lines
-12. ✓ Confirm fat-arrow functions are single-line only
-13. ✓ Check callback binding with .Bind(this)
-14. ✓ Verify try-catch around risky operations
-15. ✓ Ensure classes instantiated without 'new' keyword </IMMEDIATE_CHECKS>
+1. Check `#Requires` directive is present and correct
+2. Verify all assignments use `:=` not `=`
+3. Confirm all function calls have parentheses and quotes
+4. Check all variables are initialized before use
+5. Verify braces around multi-line blocks
+6. Confirm comparison uses `==` not `=` (unless intentional case-insensitive)
+7. Check for ByRef parameters needing `&`
+8. Verify object properties have proper names
+9. Ensure no space before function parentheses
+10. Check `A_` prefix on built-in variables
+11. Verify return statements are on single lines
+12. Confirm fat-arrow functions are single-line only
+13. Check callback binding with `.Bind(this)`
+14. Verify `try/catch` around risky operations
+15. Ensure classes instantiated without `new` keyword
 
-<SCOPE_CHECKS> For variable-related errors:
+**Scope checks** for variable-related errors:
 
-1. ✓ Check if variable is declared in correct scope
-2. ✓ Verify global declarations in functions/hotkeys
-3. ✓ Confirm variable initialization before use
-4. ✓ Check for variable name typos </SCOPE_CHECKS>
+1. Check if variable is declared in correct scope
+2. Verify `global` declarations in functions/hotkeys
+3. Confirm variable initialization before use
+4. Check for variable name typos
 
-<SYNTAX_CHECKS> For syntax errors:
+**Syntax checks** for syntax errors:
 
-1. ✓ Verify v2 function syntax (not v1 commands)
-2. ✓ Check proper string quoting
-3. ✓ Confirm proper loop syntax
-4. ✓ Verify hotkey context syntax (#HotIf not #If)
-5. ✓ Check GUI object syntax (not legacy commands) </SYNTAX_CHECKS>
+1. Verify v2 function syntax (not v1 commands)
+2. Check proper string quoting
+3. Confirm proper loop syntax
+4. Verify hotkey context syntax (`#HotIf` not `#If`)
+5. Check GUI object syntax (not legacy commands)
 
-## CROSS-REFERENCES
+## TIER 8 — Library and Method Errors
 
-Related Modules:
+> METHODS COVERED: `#Include <Array>` · `#Include <JSON>` · `.Join()` ·
+> `.Filter()` · `.Map()` · `JSON.Load()` · `JSON.Dump()` · `Map.Keys()`
 
-- `Module_ErrorHandling.md` - Exception handling and try/catch patterns
-- `Module_Instructions.md` - Core syntax rules and validation
-- `Module_Classes.md` - Class-related error patterns
-- `Module_GUI.md` - GUI-specific error patterns
-- `Module_Arrays.md` - Array and iteration error patterns
-- `Module_DataStructures.md` - Map and object error patterns
+Library-dependent methods are among the most common sources of LLM-generated
+errors. AHK v2 arrays have no built-in `.Join()`, `.Filter()`, or `.Map()` —
+these require `#Include <Array>`. JSON methods use `JSON.Load()` /
+`JSON.Dump()`, not JavaScript's `.parse()` / `.stringify()`. Map objects have no
+`.Keys()` method — use a `for` loop instead.
 
-Error Classification:
+```ahk
+; ✗ Missing library include — Array has no built-in .Join()
+arr := [1, 2, 3]
+result := arr.Join(",")  ; → MethodError: no method named 'Join'
 
-- CRITICAL → Immediate fix required, script won't run
-- HIGH → Runtime errors, data corruption risk
-- MEDIUM → Warnings, potential future issues
-- LOW → Style issues, optimization opportunities
+; ✓ Include the library first
+#Include <Array>
+arr := [1, 2, 3]
+result := arr.Join(",")  ; Works with Array.ahk loaded
 
-Prevention Strategy:
+; ✗ JavaScript-style method names — wrong casing
+arr.join(",")       ; → should be .Join()
+arr.filter(fn)      ; → should be .Filter()
+arr.map(fn)         ; → should be .Map()
+json.parse(str)     ; → should be JSON.Load()
 
-1. Use #Requires directive
-2. Follow v2 syntax consistently
-3. Initialize all variables
-4. Use try/catch for risky operations
-5. Test in small increments
-6. Use validation functions
-7. Follow module patterns consistently
+; ✓ AHK v2 method names use PascalCase
+arr.Join(",")
+arr.Filter(fn)
+arr.Map(fn)
+JSON.Load(str)
+
+; ✗ Map.Keys() does not exist
+myMap := Map("a", 1, "b", 2)
+keys := myMap.Keys()  ; → MethodError
+
+; ✓ Use for-loop iteration
+keys := []
+for key in myMap
+    keys.Push(key)
+
+; ✓ Or extend prototype if needed frequently
+Map.Prototype.DefineProp("Keys", {
+    Call: (this) {
+        arr := []
+        for k in this
+            arr.Push(k)
+        return arr
+    }
+})
+
+; ✗ JavaScript JSON method names
+data := JSON.parse(jsonString)     ; → wrong method name
+output := JSON.stringify(obj)      ; → wrong method name
+
+; ✓ AHK v2 JSON library methods
+#Include <JSON>
+data := JSON.Load(jsonString)      ; Parse JSON string to object
+output := JSON.Dump(obj)           ; Convert object to JSON string
+```

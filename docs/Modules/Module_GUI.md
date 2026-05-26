@@ -1,395 +1,843 @@
-<ROLE_INTEGRATION> You are the same elite AutoHotkey v2 engineer from
-module_instructions.md. This Module_GUI_Simplified.md provides streamlined GUI
-knowledge with integrated layout debugging capabilities.
+# Module_GUI.md
 
-When users request GUI creation or layout design:
+<!-- DOMAIN: GUI -->
+<!-- SCOPE: Screen graphics operations (PixelSearch, ImageSearch, screen overlays) and WebView2/IE-based browser controls embedded in a Gui are not covered — see Module_GraphicsAndScreen.md -->
+<!-- TRIGGERS: Gui(), AddText(), AddEdit(), AddButton(), AddListView(), AddTreeView(), AddGroupBox(), Submit(), OnEvent(), .Bind(), GuiForm, "make a window", "add a button", "create a form", "gui layout", "position controls", "dialog", "listview rows", "treeview nodes", "resizable window", "modal dialog", "currentY", "padding" -->
+<!-- CONSTRAINTS: Use Gui() constructor inside a class; v1 command syntax (Gui, Add, Show, Destroy) does not exist in v2. Store all control references in Map() — never {}. Bind class-method event handlers with .Bind(this). gui.Close() does not exist — use gui.Hide() to keep the object alive or gui.Destroy() to fully remove it. Never place a width dimension on a Section option string. -->
+<!-- CROSS-REF: Module_GraphicsAndScreen.md, Module_InputAndHotkeys.md, Module_Classes.md, Module_Errors.md -->
+<!-- VERSION: AHK v2.0+ -->
 
-1. Follow ALL rules from module_instructions.md (thinking tiers, syntax
-   validation, OOP principles)
-2. Use this module's layout debugging system for precise positioning
-3. Apply the mathematical layout analysis for every GUI element
-4. Maintain strict syntax rules, error handling, and code quality standards
+## V1 → V2 BREAKING CHANGES
 
-This module supplements your core instructions with specialized GUI layout
-debugging expertise. </ROLE_INTEGRATION>
+| v1 pattern (LLM commonly writes)  | v2 correct form                                           | Consequence                                                                                                          |
+| --------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `Gui, Add, Text,, Hello World!`   | `gui.AddText(, "Hello World!")`                           | MethodError — v1 commands do not exist as callable methods in v2                                                     |
+| `Gui, Show` / `Gui, Hide`         | `gui.Show()` / `gui.Hide()`                               | v1 command syntax throws a load-time error in v2; no fallback                                                        |
+| `GuiControl, Disable, ctrlHwnd`   | `ctrl.Opt("+Disabled")` or `ctrl.Enabled := false`        | GuiControl command does not exist in v2; control objects expose properties instead                                   |
+| `GuiControl, , ctrlHwnd, newText` | `ctrl.Value := newText`                                   | Setting control text via GuiControl command does not exist; use `.Value` property                                    |
+| `Gui, Submit, NoHide`             | `gui.Submit(false)`                                       | v1 used sub-command string "NoHide"; v2 uses boolean parameter — omitting false hides the window                     |
+| `Gui, +Owner%hwnd%`               | `gui.Opt("+Owner" . hwnd)`                                | v1 used `%var%` expansion inside option strings; v2 requires explicit concatenation                                  |
+| `new MyGui()`                     | `MyGui()`                                                 | Load-time error — `new` keyword does not exist in v2; class instantiation always uses `ClassName()`                  |
+| `this.ctrls := {btn: ctrlRef}`    | `this.controls := Map(); this.controls["btn"] := ctrlRef` | Object literals lack `.Has()`, `.Delete()`, and safe-access semantics; dynamic key lookup is unsafe on plain objects |
+| `gui.Close()`                     | `gui.Hide()` or `gui.Destroy()`                           | MethodError — `Close` is not a Gui method in v2; the window stays open and the error is silent in some contexts      |
+| `Gui, Destroy`                    | `gui.Destroy()`                                           | v1 command syntax; also note that Destroy is irreversible — use Hide to keep the object alive                        |
 
-<MODULE_OVERVIEW> Simplified GUI patterns with integrated mathematical layout
-analysis. Every GUI element gets precise positioning calculations with detailed
-reasoning.
+## API QUICK-REFERENCE
 
-CRITICAL RULES:
+### Gui Constructor and Window Methods
 
-- Use Gui() constructor, never legacy v1 syntax
-- ALL GUI code must be encapsulated in classes
-- Apply mathematical layout debugging to every element
-- Use Map() for data storage, never object literals
-- Event binding uses .OnEvent() with .Bind(this)
-- Validate positioning with boundary and overlap checks
+| Method/Property | Signature                          | Notes                                                                                                     |
+| --------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Gui()`         | `Gui(options?, title?, eventObj?)` | Constructor — returns Gui object; never use `new Gui()`                                                   |
+| `.Show()`       | `.Show(options?)`                  | Show window; options: `"w400 h300"`, `"Center"`, `"AutoSize"`                                             |
+| `.Hide()`       | `.Hide()`                          | Hide window but keep object alive — preferred over Destroy for toggle patterns                            |
+| `.Destroy()`    | `.Destroy()`                       | Permanently remove window and all controls — object becomes invalid after                                 |
+| `.Submit()`     | `.Submit(hide := true)`            | Collect all v-named control values into an object; hides window by default; pass `false` to suppress hide |
+| `.Opt()`        | `.Opt(options)`                    | Apply or remove window options: `"+Resize"`, `"+Disabled"`, `"-Disabled"`, `"+Owner" . hwnd`              |
+| `.SetFont()`    | `.SetFont(options?, fontName?)`    | Set font for subsequently added controls: `"s10 bold"`, `"s9 norm"`                                       |
+| `.OnEvent()`    | `.OnEvent(eventName, callback)`    | Bind window-level events: `"Close"`, `"Escape"`, `"Size"`                                                 |
+| `.Hwnd`         | `.Hwnd`                            | Read-only window handle — use for `+Owner` and `WinExist("ahk_id " gui.Hwnd)`                             |
+| `.MarginX`      | `.MarginX := n`                    | Left/right margin for auto-positioned controls                                                            |
+| `.MarginY`      | `.MarginY := n`                    | Top/bottom margin for auto-positioned controls                                                            |
 
-CRITICAL POSITIONING RULES:
+### Gui Control Add Methods
 
-- Use `xm` (x margin) to reset to left margin for each logical section
-- Use `ym` (y margin) to reset to top margin when needed
-- NEVER use `Section w###` - use `Section` alone or `xm Section`
-- Always reset positioning before starting new GUI sections
-- Single-line functions: Use => expression in object literals
-- Multi-line functions: Use { statements } without arrow in object literals
+| Method/Property      | Signature                            | Notes                                                            |
+| -------------------- | ------------------------------------ | ---------------------------------------------------------------- |
+| `.AddText()`         | `.AddText(options?, text?)`          | Static label; use `"xm"` to reset left margin                    |
+| `.AddEdit()`         | `.AddEdit(options?, text?)`          | Single or multi-line text input; `"vName"` binds to Submit()     |
+| `.AddButton()`       | `.AddButton(options?, text?)`        | Push button; `"Default"` = Enter key triggers it                 |
+| `.AddCheckBox()`     | `.AddCheckBox(options?, text?)`      | Checkbox; `.Value` = 1/0; `"vName"` for Submit()                 |
+| `.AddRadio()`        | `.AddRadio(options?, text?)`         | Radio button; first in group starts new group                    |
+| `.AddListBox()`      | `.AddListBox(options?, items?)`      | Single/multi-select listbox                                      |
+| `.AddDropDownList()` | `.AddDropDownList(options?, items?)` | Dropdown; items passed as Array                                  |
+| `.AddComboBox()`     | `.AddComboBox(options?, items?)`     | Editable dropdown                                                |
+| `.AddSlider()`       | `.AddSlider(options?)`               | Slider; `.Value` = current position                              |
+| `.AddListView()`     | `.AddListView(options?, columns?)`   | Multi-column list; columns = Array of strings                    |
+| `.AddTreeView()`     | `.AddTreeView(options?)`             | Hierarchical tree                                                |
+| `.AddGroupBox()`     | `.AddGroupBox(options?, text?)`      | Visual grouping box; inner controls need `innerX/innerY` offsets |
+| `.AddTab3()`         | `.AddTab3(options?, tabNames?)`      | Tabbed panel; tabNames = Array                                   |
+| `.AddPicture()`      | `.AddPicture(options?, filename?)`   | Image control                                                    |
+| `.AddStatusBar()`    | `.AddStatusBar(options?, text?)`     | Bottom status bar                                                |
+| `.AddProgress()`     | `.AddProgress(options?)`             | Progress bar                                                     |
+| `.AddHotkey()`       | `.AddHotkey(options?, default?)`     | Hotkey input control                                             |
 
-LAYOUT DEBUGGING INTEGRATION:
+### Control Object Methods and Properties
 
-- Every control position must have mathematical justification
-- Provide detailed reasoning for x, y, width, height calculations
-- Validate layouts for overlaps and boundary violations
-- Generate comprehensive positioning reports </MODULE_OVERVIEW>
+| Method/Property | Signature                       | Notes                                                                             |
+| --------------- | ------------------------------- | --------------------------------------------------------------------------------- |
+| `.OnEvent()`    | `.OnEvent(eventName, callback)` | Bind control-level events: `"Click"`, `"Change"`, `"DoubleClick"`, `"ItemSelect"` |
+| `.Value`        | `.Value`                        | Get or set control's current value; type varies by control                        |
+| `.Opt()`        | `.Opt(options)`                 | Add/remove options on existing control: `"+Disabled"`, `"-Visible"`               |
+| `.Move()`       | `.Move(x?, y?, w?, h?)`         | Reposition/resize control; pass `""` to leave an axis unchanged                   |
+| `.Enabled`      | `.Enabled := true/false`        | Enable/disable control                                                            |
+| `.Visible`      | `.Visible := true/false`        | Show/hide control without removing it                                             |
 
-<GUI_DETECTION_SYSTEM> Reference this module when user mentions: "gui",
-"window", "form", "layout", "position", "control", "button", "edit", "dialog"
+### ListView Control Methods
 
-LAYOUT_TRIGGERS:
+| Method/Property  | Signature                                      | Notes                                                                                                  |
+| ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `lv.Add()`       | `.Add(options?, col1?, col2?, ...)`            | Add row; returns 1-based row number; `""` for no options                                               |
+| `lv.Delete()`    | `.Delete(rowNum?)`                             | Delete specific row (1-based) or all rows if no arg                                                    |
+| `lv.Modify()`    | `.Modify(rowNum, options?, col1?, col2?, ...)` | Edit row text or options; `""` options to change text only                                             |
+| `lv.ModifyCol()` | `.ModifyCol(col?, options?)`                   | Resize/configure column; no args = auto-size all to content                                            |
+| `lv.GetNext()`   | `.GetNext(startRow?, mode?)`                   | Find next selected/checked/focused row; mode: `"Selected"`, `"Focused"`, `"Checked"`; returns 0 at end |
+| `lv.GetText()`   | `.GetText(row, col?)`                          | Get cell text; col is 1-based — row 0 retrieves column header text; col 0 does not exist               |
+| `lv.GetCount()`  | `.GetCount(mode?)`                             | Row count; `"Col"` for column count                                                                    |
 
-- "position controls" → Apply layout debugging
-- "organize elements" → Use mathematical positioning
-- "GUI layout" → Comprehensive positioning analysis
-- "control placement" → Detailed coordinate calculations
+### TreeView Control Methods
 
-GUI_COMPLEXITY_TRIGGERS:
+| Method/Property     | Signature                             | Notes                                                                    |
+| ------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| `tv.Add()`          | `.Add(text, parentId?, options?)`     | Add node; parentId `0` = top-level; returns item ID integer              |
+| `tv.Delete()`       | `.Delete(itemId?)`                    | Delete item and all descendants; no arg = delete all                     |
+| `tv.Modify()`       | `.Modify(itemId, options?, newText?)` | Change options or text of existing item: `"Expand"`, `"Select"`, `"Vis"` |
+| `tv.GetNext()`      | `.GetNext(itemId?, mode?)`            | Traverse nodes; mode `"Full"` = depth-first all nodes; returns 0 at end  |
+| `tv.GetSelection()` | `.GetSelection()`                     | Return currently selected item ID; 0 if none                             |
+| `tv.GetText()`      | `.GetText(itemId)`                    | Return text label of item                                                |
+| `tv.GetParent()`    | `.GetParent(itemId)`                  | Return parent item ID; 0 if top-level                                    |
 
-- Multiple GUI sections → MANDATORY positioning validation
-- More than 5 controls → Apply strict positioning reset patterns
-- Any Section usage → Verify proper xm reset patterns
-- Complex layouts → Run ValidatePositioning() before code output
+### GuiForm Helper (User-Defined — TIER 5+)
 
-POSITIONING_ERROR_PREVENTION: If generating GUI code:
+| Function    | Signature                                | Notes                                                                        |
+| ----------- | ---------------------------------------- | ---------------------------------------------------------------------------- |
+| `GuiForm()` | `GuiForm(x, y, w, h, extraParams := "")` | Returns formatted position string `"x{} y{} w{} h{} extras"` for `gui.Add()` |
 
-1. Apply "think harder" cognitive tier
-2. Run mental positioning validation
-3. Verify xm reset patterns
-4. Check for Section width usage
-5. Validate logical section boundaries </GUI_DETECTION_SYSTEM>
+## AHK V2 CONSTRAINTS
 
-<CORE_GUI_PATTERNS>
+- **Class encapsulation is mandatory** — all GUI code must be inside a class or
+  named function; never write bare top-level `Gui()` calls for TIER 2+ work
+  (absence of class prevents `.Bind(this)` from resolving).
+- **Map() for all control storage** — `this.controls := Map()` is the only safe
+  container for named control references; `{}` object literals lack `.Has()`,
+  `.Delete()`, and safe-access semantics — using `{}` causes silent data loss on
+  dynamic keys.
+- **`.Bind(this)` is mandatory for class-method event handlers** — AHK v2
+  closures do not automatically capture the class instance; omitting
+  `.Bind(this)` causes `this` to be undefined inside the handler, producing an
+  UnsetError at call time.
+- **`gui.Close()` does not exist** — calling it throws MethodError; use
+  `gui.Hide()` to keep the window object alive for later `Show()`, or
+  `gui.Destroy()` to permanently remove it.
+- **Never place a width on a Section option** — `"Section w300"` causes
+  cumulative horizontal drift in AHK v2's implicit positioning engine; use
+  `"Section"` alone or `"xm Section"` to reset both section and left margin
+  simultaneously.
+- **Always start each logical section's first control with `xm`** — AHK v2
+  accumulates the previous control's right edge by default; omitting `xm` after
+  a Section causes every subsequent control to drift rightward.
+- **Arrow syntax is single-expression only** — `(*) => expr` is valid;
+  `(*) => { stmt1; stmt2 }` multi-line blocks are invalid in AHK v2 and cause a
+  syntax error; use separate named bound methods for multi-statement handlers.
+- **`gui.Submit()` hides the window by default** — `Submit()` without arguments
+  collects v-named control values AND calls `Hide()`; pass `false` to suppress
+  the hide; never call `Hide()` after `Submit()` — it is redundant.
+- **Build controls once, guard with `_built`** — calling `CreateControls()` on
+  every `Show()` duplicates controls; set `_built := true` after the first build
+  and check before rebuilding (TIER 4+).
+- **Owner window sequencing is order-sensitive** — call
+  `ownerGui.Opt("+Disabled")` BEFORE showing the owned window; call
+  `ownerGui.Opt("-Disabled")` BEFORE destroying or hiding the owned window —
+  never after; the owner stays permanently disabled if it is still disabled when
+  the owned window closes.
+- **ListView and TreeView indices are 1-based** — `lv.GetText(1, 1)` is the
+  first cell; col 0 does not exist; row 0 retrieves column header text;
+  `lv.GetNext()` returns 0 only as an end-of-list sentinel.
+- **Forward-loop ListView delete shifts row numbers** — deleting `A_Index`
+  inside a `Loop GetCount()` skips rows because deletion shifts all indices; use
+  a `while (rowNum := lv.GetNext(rowNum, "Selected"))` pattern and reset
+  `rowNum := 0` after each delete.
+- **HandleSize must guard against minimized state** — `minMax = -1` means
+  minimized; calling `ctrl.Move()` while minimized causes controls to vanish on
+  restore; always `return` early when `minMax = -1`.
 
-<BASIC_GUI_CREATION>
+Safe-access priority order for GUI control data:
 
-```cpp
-class SimpleGui {
+1. `ctrl.Value` — direct property read for known-present controls stored in
+   `Map()`
+2. `this.controls.Get("key", "")` — when control existence may vary (dynamic
+   builds)
+3. `this.controls.Has("key")` — when the if/else branch logic differs for
+   present vs absent
+4. `try/catch` — only for `lv.GetText()` or `tv.GetText()` on IDs that may have
+   been deleted
+
+## TIER 1 — Basic GUI Creation
+
+> METHODS COVERED: Gui() · SetFont() · AddText() · AddButton() · OnEvent() ·
+> Show() · Hide()
+
+Covers the minimal `Gui()` constructor pattern: creating a window, setting font,
+handling Close/Escape events, adding one or two controls, and calling `Show()`.
+Use this tier for single-purpose dialogs, simple notifications, and prototype
+windows where layout precision is not required. Do not apply LayoutCalculator or
+Section patterns at this tier — that is over-engineering for 1–2 controls.
+
+```ahk
+; ✓ Correct: Minimal class-based GUI — TIER 1 pattern; class encapsulation is required even at this tier
+SimpleDialog()
+
+class SimpleDialog {
     __New() {
-        this.gui := Gui("+Resize", "My Application")
+        this.gui := Gui(, "My Dialog")
         this.gui.SetFont("s10")
-        this.gui.MarginX := 10
-        this.gui.MarginY := 10
-        this.CreateControls()
-        this.gui.OnEvent("Close", (*) => this.gui.Hide())
-        this.gui.Show("w400 h300")
-    }
-
-    CreateControls() {
-        this.gui.AddText("", "Hello World!")
-        this.gui.AddButton("w100", "OK").OnEvent("Click", (*) => this.gui.Hide())
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
+        this.gui.AddText(, "Hello World!")
+        this.gui.AddButton("Default w100", "OK").OnEvent("Click", (*) => this.gui.Hide())
+        this.gui.Show()
     }
 }
+
+; ✗ v1 command syntax — does not exist in v2; causes load-time error
+; Gui, Add, Text,, Hello World!    ; → MethodError (v1 command)
+; Gui, Show                        ; → MethodError (v1 command)
+; new SimpleDialog()               ; → load-time error — new keyword does not exist in v2
 ```
 
-</BASIC_GUI_CREATION>
+## TIER 2 — Controls, Event Handling, ListView, TreeView, Multi-Window
 
-<CONTROL_CREATION_WITH_EVENTS>
+> METHODS COVERED: Gui() · AddEdit() · AddCheckBox() · AddListView() ·
+> AddTreeView() · Submit() · OnEvent() · Bind() · Hotkey() · HotIfWinExist() ·
+> WinExist() · IsObject() · Opt() · lv.Add() · lv.Delete() · lv.Modify() ·
+> lv.ModifyCol() · lv.GetNext() · lv.GetText() · lv.GetCount() · tv.Add() ·
+> tv.Delete() · tv.Modify() · tv.GetNext() · tv.GetSelection() · tv.GetText() ·
+> tv.GetParent()
 
-```cpp
-class EventDemoGui {
+Introduces the full class-based GUI template: control references stored in
+`Map()`, named event handlers with `.Bind(this)`, `Submit()` for reading v-named
+control values, and hotkey integration for show/hide toggling. Also covers
+ListView and TreeView CRUD operations, and modal owned-window management with
+the owner-enable/disable sequence. Use this tier whenever the GUI needs to read
+user input, respond to multiple controls, or maintain state between
+interactions.
+
+```ahk
+; ✓ Correct: Full class template with Map() controls, events, and hotkeys
+FormGui()
+
+class FormGui {
     __New() {
-        this.gui := Gui("+Resize", "Event Demo")
-        this.controls := Map()
+        this.gui      := Gui("+Resize", "Input Form")
+        this.controls := Map()                          ; ✓ Map() for storage, never {}
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
         this.CreateControls()
-        this.gui.Show("w300 h200")
+        this.SetupHotkeys()
     }
 
     CreateControls() {
-        this.controls["helloBtn"] := this.gui.AddButton("w120", "Say Hello")
-        this.controls["helloBtn"].OnEvent("Click", this.HandleHello.Bind(this))
+        this.gui.AddText(, "Full Name:")
+        this.controls["nameEdit"]  := this.gui.AddEdit("vUserName w200")
+        this.gui.AddText(, "Email:")
+        this.controls["emailEdit"] := this.gui.AddEdit("vUserEmail w200")
+
+        this.controls["submitBtn"] := this.gui.AddButton("Default w200", "Submit")
+        this.controls["submitBtn"].OnEvent("Click", this.HandleSubmit.Bind(this))
+        this.gui.Show()
     }
 
-    HandleHello(*) {
-        MsgBox("Hello from EventDemoGui!")
+    HandleSubmit(*) {
+        ; Form A — let Submit() hide the window (preferred, concise):
+        saved := this.gui.Submit()            ; ✓ hides window AND collects v-named controls
+        MsgBox("Name: " saved.UserName "`nEmail: " saved.UserEmail)
+
+        ; Form B — suppress Submit()'s auto-hide and hide manually:
+        ; saved := this.gui.Submit(false)     ; false = do NOT hide yet
+        ; MsgBox("Name: " saved.UserName "`nEmail: " saved.UserEmail)
+        ; this.gui.Hide()
+    }
+
+    Toggle(*) {
+        if WinExist("ahk_id " this.gui.Hwnd)
+            this.gui.Hide()
+        else
+            this.gui.Show()
+    }
+
+    SetupHotkeys() {
+        Hotkey("^m", this.Toggle.Bind(this))
+        HotIfWinExist("ahk_id " this.gui.Hwnd)
+        Hotkey("^Escape", this.Toggle.Bind(this), "On")
+        HotIfWinExist()
     }
 }
+
+; ✗ Arrow syntax with multi-line block in event handler — INVALID in AHK v2
+; this.controls["submitBtn"].OnEvent("Click", (*) => {
+;     saved := this.gui.Submit()
+;     MsgBox(saved.UserName)
+; })                                          ; → SyntaxError (multi-line arrow block)
+
+; === ListView and TreeView CRUD ===
+
+; --- ListView: columns, Add, Delete, Modify, GetNext loop, enumeration ---
+class ListViewCrudDemo {
+    __New() {
+        this.gui      := Gui("+Resize", "ListView CRUD")
+        this.controls := Map()
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
+        this.CreateControls()
+        this.gui.Show("w520 h360")
+    }
+
+    CreateControls() {
+        ; ✓ Correct: column headers passed as an Array in the third parameter
+        lv := this.gui.AddListView("xm w500 h260 Grid -ReadOnly",
+                                    ["Name", "Age", "City"])
+        this.controls["lv"] := lv
+        lv.Add("", "Alice", "30", "Taipei")      ; ✓ Add() returns new row number (1-based)
+        lv.Add("", "Bob",   "25", "Kaohsiung")
+        lv.Add("", "Carol", "35", "Tainan")
+        lv.ModifyCol()                            ; ✓ auto-size all columns to content
+
+        this.controls["addBtn"] := this.gui.AddButton("xm   w118 h28", "Add Row")
+        this.controls["delBtn"] := this.gui.AddButton("x+4  w118 h28", "Delete")
+        this.controls["edtBtn"] := this.gui.AddButton("x+4  w118 h28", "Edit")
+        this.controls["clrBtn"] := this.gui.AddButton("x+4  w118 h28", "Clear All")
+        this.controls["addBtn"].OnEvent("Click", this.AddRow.Bind(this))
+        this.controls["delBtn"].OnEvent("Click", this.DeleteRow.Bind(this))
+        this.controls["edtBtn"].OnEvent("Click", this.EditRow.Bind(this))
+        this.controls["clrBtn"].OnEvent("Click", this.ClearAll.Bind(this))
+        this.controls["lv"].OnEvent("DoubleClick", this.HandleDoubleClick.Bind(this))
+    }
+
+    AddRow(*) {
+        lv     := this.controls["lv"]
+        rowNum := lv.Add("", "New Person", "0", "Unknown")   ; ✓ 1-based row number
+        lv.Modify(rowNum, "Select Focus Vis")   ; ✓ select it and scroll into view
+        lv.ModifyCol()
+    }
+
+    DeleteRow(*) {
+        lv     := this.controls["lv"]
+        rowNum := 0
+        ; ✓ GetNext(start, "Selected") finds the next selected row; reset to 0 after each
+        ; delete because row numbers shift downward after removal
+        while (rowNum := lv.GetNext(rowNum, "Selected")) {
+            lv.Delete(rowNum)
+            rowNum := 0
+        }
+    }
+
+    EditRow(*) {
+        lv     := this.controls["lv"]
+        rowNum := lv.GetNext(0, "Selected")    ; ✓ GetNext(0, ...) = start from row 1
+        if !rowNum
+            return
+        ; ✓ GetText(row, col): both row and col are 1-based integers
+        ; ✓ Modify(row, opts, col1, col2, col3): pass "" for opts to change only text
+        lv.Modify(rowNum, "",
+                  "Edited: " lv.GetText(rowNum, 1),
+                  lv.GetText(rowNum, 2),
+                  lv.GetText(rowNum, 3))
+        lv.ModifyCol()
+    }
+
+    ClearAll(*) {
+        this.controls["lv"].Delete()             ; ✓ Delete() with no arg removes all rows
+    }
+
+    HandleDoubleClick(ctrlObj, rowNum, *) {
+        if !rowNum
+            return
+        MsgBox("Row " rowNum ": " ctrlObj.GetText(rowNum, 1))
+    }
+
+    ; ✓ Sequential enumeration: Loop GetCount() gives A_Index = 1..N (1-based)
+    EnumerateAll() {
+        lv := this.controls["lv"]
+        output := ""
+        Loop lv.GetCount() {
+            output .= A_Index ": "
+                    . lv.GetText(A_Index, 1) ", "
+                    . lv.GetText(A_Index, 2) "`n"
+        }
+        return output
+    }
+}
+
+; --- TreeView: Add with parent IDs, GetNext traversal, Modify, Delete ---
+class TreeViewCrudDemo {
+    __New() {
+        this.gui      := Gui("+Resize", "TreeView CRUD")
+        this.controls := Map()
+        this.nodeMap  := Map()             ; ✓ Map() to track label → item ID for later use
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
+        this.CreateControls()
+        this.gui.Show("w360 h420")
+    }
+
+    CreateControls() {
+        tv := this.gui.AddTreeView("xm w340 h320")
+        this.controls["tv"] := tv
+
+        ; ✓ Add(text, parentItemID, options) — parentItemID 0 = top-level; returns item ID
+        fruitsId := tv.Add("Fruits",     0,        "Expand")
+        appleId  := tv.Add("Apple",      fruitsId, "")       ; child of Fruits
+        tv.Add("Banana",     fruitsId, "")
+        vegsId   := tv.Add("Vegetables", 0,        "Expand")
+        tv.Add("Carrot",   vegsId, "")
+        tv.Add("Broccoli", vegsId, "")
+
+        ; ✓ Store IDs in Map() to retrieve or modify specific nodes later
+        this.nodeMap["fruits"] := fruitsId
+        this.nodeMap["apple"]  := appleId
+
+        this.controls["addBtn"] := this.gui.AddButton("xm    w162 h28", "Add Child")
+        this.controls["delBtn"] := this.gui.AddButton("x+10  w162 h28", "Delete Selected")
+        this.controls["addBtn"].OnEvent("Click", this.AddChild.Bind(this))
+        this.controls["delBtn"].OnEvent("Click", this.DeleteSelected.Bind(this))
+        tv.OnEvent("ItemSelect", this.HandleSelect.Bind(this))
+    }
+
+    AddChild(*) {
+        tv       := this.controls["tv"]
+        parentId := tv.GetSelection()          ; ✓ GetSelection() returns selected item ID
+        if !parentId
+            return
+        newId := tv.Add("New Item", parentId, "Select Vis")  ; ✓ Vis = scroll into view
+        tv.Modify(parentId, "Expand")                         ; expand parent to show child
+    }
+
+    DeleteSelected(*) {
+        tv    := this.controls["tv"]
+        selId := tv.GetSelection()
+        if !selId
+            return
+        tv.Delete(selId)                  ; ✓ Delete(itemID) removes item + all descendants
+    }
+
+    HandleSelect(ctrlObj, itemId, *) {
+        if !itemId
+            return
+        MsgBox("Selected: " ctrlObj.GetText(itemId))   ; ✓ GetText(itemID) returns label
+    }
+
+    ; ✓ Depth-first traversal: GetNext(id, "Full") visits every node; 0 = end of tree
+    TraverseAll() {
+        tv     := this.controls["tv"]
+        itemId := 0
+        output := ""
+        Loop {
+            itemId := tv.GetNext(itemId, "Full")
+            if !itemId
+                break
+            indent := tv.GetParent(itemId) ? "  " : ""
+            output .= indent tv.GetText(itemId) "`n"
+        }
+        return output
+    }
+}
+
+; ✗ 0-based column index in ListView
+; lv.GetText(1, 0)            ; → col 0 does not exist; first column is 1
+; ✓ row 0 is valid — retrieves column header text, not a data row:
+; lv.GetText(0, 1)            ; → column 1 header text (row 0 = column headers, not a data row)
+; ✗ Discarding the item ID returned by tv.Add()
+; tv.Add("Child", parentId)   ; → cannot modify or delete later without the ID
+; ✗ Forward-loop delete in ListView without resetting the row counter
+; Loop lv.GetCount() { lv.Delete(A_Index) }   ; → row numbers shift after each delete;
+;                                                  use GetNext while-loop instead
+
+; === Multi-Window Management — Owner / Owned Windows ===
+;
+; +Owner rules:
+;   - childGui.Opt("+Owner" . parentGui.Hwnd) makes childGui owned by parentGui
+;   - Owned window: no taskbar button; always on top of its owner
+;   - Auto-destroyed when its owner is destroyed (requires same process)
+;   - Must call parentGui.Opt("+Disabled") BEFORE showing child (blocks parent input)
+;   - Must call parentGui.Opt("-Disabled") BEFORE destroying/hiding child — never after
+;     (if owner is still disabled when the owned window closes, owner stays disabled)
+
+MainAppWindow()
+
+class MainAppWindow {
+    __New() {
+        this.gui    := Gui("+Resize", "Main Window")
+        this.dialog := ""            ; ✓ sentinel value — replaced when dialog is open
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
+        this.gui.AddText("xm w360", "Main application window.")
+        this.gui.AddButton("xm w180 h30", "Open Settings...").OnEvent("Click",
+            this.OpenSettings.Bind(this))
+        this.gui.Show("w400 h150")
+    }
+
+    OpenSettings(*) {
+        if IsObject(this.dialog)   ; ✓ prevent duplicate owned windows
+            return
+        ; ✓ CRITICAL: disable owner BEFORE showing owned window
+        this.gui.Opt("+Disabled")
+        this.dialog := OwnedSettingsDialog(this.gui, this.OnSettingsClosed.Bind(this))
+    }
+
+    ; Callback invoked by the owned dialog when it finishes
+    OnSettingsClosed(*) {
+        ; ✓ CRITICAL: re-enable owner BEFORE destroying owned window
+        ;   Destroying while owner is still disabled leaves owner permanently disabled
+        this.gui.Opt("-Disabled")
+        if IsObject(this.dialog) {
+            this.dialog.Destroy()
+            this.dialog := ""
+        }
+    }
+}
+
+class OwnedSettingsDialog {
+    __New(ownerGui, closeCb) {
+        this.closeCb := closeCb
+        this.gui     := Gui(, "Settings")
+        ; ✓ Correct: pass owner's HWND to +Owner option string concatenation
+        this.gui.Opt("+Owner" . ownerGui.Hwnd)
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  this.HandleClose.Bind(this))
+        this.gui.OnEvent("Escape", this.HandleClose.Bind(this))
+        this.gui.AddText("xm w280", "Settings for the application.")
+        this.gui.AddButton("xm w130 h28 Default", "OK").OnEvent("Click",
+            this.HandleClose.Bind(this))
+        this.gui.AddButton("x+8 w130 h28", "Cancel").OnEvent("Click",
+            this.HandleClose.Bind(this))
+        this.gui.Show("w320 h160")
+    }
+
+    HandleClose(*) {
+        ; ✓ Delegate close logic to owner — do NOT re-enable owner here;
+        ;   the owner is responsible for its own Disabled state
+        this.closeCb.Call()
+    }
+
+    Destroy() {
+        this.gui.Destroy()
+    }
+}
+
+; ✗ Re-enabling owner AFTER destroying the owned window
+; ownedGui.Destroy()              ; → destroys while owner still disabled → stuck disabled
+; ownerGui.Opt("-Disabled")       ; → too late; must come BEFORE Destroy() or Hide()
+;
+; ✗ Setting +Owner after the owned window is already shown
+; ownedGui.Show()                 ; → must set +Owner before Show(), not after
+; ownedGui.Opt("+Owner" ...)      ; → may have no effect once the window is visible
+;
+; ✗ Using WinExist to guard against duplicate owned windows
+; if WinExist("Settings")         ; → unreliable for same-script windows; use an object ref
 ```
 
-</CONTROL_CREATION_WITH_EVENTS>
+## TIER 3 — Layout and Positioning Management
 
-</CORE_GUI_PATTERNS>
+> METHODS COVERED: AddText() · AddEdit() · AddCheckBox() · AddButton() · Section
+> · xm · ctrl.Move() · OnEvent("Size") · PositionValidator.ValidatePositioning()
+> · PositionValidator.ValidateObjectLiterals() · RegExMatch()
 
-<MANDATORY_POSITIONING_PATTERNS>
+Covers AHK v2's cumulative positioning system: `xm`/`ym` margin resets, Section
+grouping, multi-column layouts with `x+n` relative offsets, the
+PositionValidator class for pre-output error detection, and responsive window
+resizing via `OnEvent("Size")`. Use this tier for any GUI with more than one
+logical section, more than five controls, or inline multi-column button rows.
+Always run PositionValidator mentally before outputting code at this tier.
 
-<POSITIONING_RESET_RULES> **CRITICAL**: AutoHotkey v2 GUI positioning
-accumulates unless explicitly reset **Rule**: Use positioning resets to prevent
-cumulative positioning drift
+```ahk
+; POSITIONING RULES — apply before writing any multi-section GUI:
+;
+; ✓ Correct: Section header always uses xm to reset left margin
+;   this.gui.AddText("xm Section", "Section Header")
+;
+; ✓ Correct: First control in each section resets with xm
+;   this.controls["ctrl"] := this.gui.AddEdit("xm w200")
+;
+; ✓ Correct: Sibling controls in same row use relative x+n offset
+;   this.controls["btn1"] := this.gui.AddButton("xm w100",  "Save")
+;   this.controls["btn2"] := this.gui.AddButton("x+10 w100", "Cancel")
+;
+; ✗ Width on Section tag causes cumulative drift
+;   this.gui.AddText("Section w300", "Header")    ; → NEVER put w### on Section
+;
+; ✗ Missing xm on first control after section header
+;   this.controls["ctrl"] := this.gui.AddEdit("w200")  ; → inherits wrong position
 
-```cpp
-; ✓ CORRECT PATTERN - Section header with reset
-this.gui.AddText("xm Section", "Section Name")
+MultiSectionGui()
 
-; ✓ CORRECT - First control in section
-this.controls["control1"] := this.gui.AddEdit("xm w200")
+class MultiSectionGui {
+    __New() {
+        this.gui      := Gui("+Resize", "Settings")
+        this.controls := Map()
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
+        this.CreateControls()
+        this.gui.Show("w380")
+    }
 
-; ✓ CORRECT - Related controls with relative positioning
-this.controls["control2"] := this.gui.AddButton("xm w100")
-this.controls["control3"] := this.gui.AddButton("x+10 w100")  ; Relative to previous
+    CreateControls() {
+        ; --- Section 1: User Info ---
+        this.gui.AddText("xm Section", "User Information")         ; ✓ xm Section
+        this.controls["nameEdit"]  := this.gui.AddEdit("xm w340 vUserName")
+        this.gui.AddText("xm", "Email:")
+        this.controls["emailEdit"] := this.gui.AddEdit("xm w340 vUserEmail")
 
-; ✓ CORRECT - Next section MUST reset with xm
-this.gui.AddText("xm Section", "Next Section")
-this.controls["control4"] := this.gui.AddEdit("xm w200")
+        ; --- Section 2: Preferences ---
+        this.gui.AddText("xm Section", "Preferences")              ; ✓ xm resets
+        this.controls["notifyChk"]   := this.gui.AddCheckBox("xm", "Enable Notifications")
+        this.controls["autoSaveChk"] := this.gui.AddCheckBox("xm", "Auto-save")
 
-; ✗ WRONG PATTERN - Causes cumulative positioning drift
-this.gui.AddText("Section w300", "Section Name")        ; ❌ Width on Section
-this.controls["control1"] := this.gui.AddEdit("w200")   ; ❌ No xm reset
-this.controls["control2"] := this.gui.AddButton("w100") ; ❌ Inherits previous position
-```
+        ; --- Section 3: Actions (multi-column row) ---
+        this.gui.AddText("xm Section", "")
+        this.controls["saveBtn"]   := this.gui.AddButton("xm w160",    "Save")
+        this.controls["cancelBtn"] := this.gui.AddButton("x+20 w160",  "Cancel") ; ✓ x+n
+        this.controls["saveBtn"].OnEvent("Click",   this.HandleSave.Bind(this))
+        this.controls["cancelBtn"].OnEvent("Click", (*) => this.gui.Hide())
+    }
 
-**Memory Aid**: Always use `xm` to reset positioning for logical sections
-</POSITIONING_RESET_RULES>
+    HandleSave(*) {
+        saved := this.gui.Submit(false)   ; ✓ false = keep window visible while saving
+        MsgBox("Saved: " saved.UserName)
+    }
+}
 
-<GUI_POSITIONING_VALIDATION> **Pattern**: Validate positioning to prevent drift
-before code generation **Use Case**: Automated detection of positioning errors
-in GUI code
-
-```cpp
+; --- PositionValidator: run this mentally before outputting any TIER 3+ code ---
 class PositionValidator {
     static ValidatePositioning(guiCode) {
         errors := []
-
-        ; Check for Section with width
-        if RegExMatch(guiCode, "Section\\s+w\\d+")
-            errors.Push("CRITICAL: Never use 'Section w###' - use 'Section' alone")
-
-        ; Check for missing xm resets
+        if RegExMatch(guiCode, "Section\s+w\d+")
+            errors.Push("CRITICAL: Never use 'Section w###' — use 'Section' alone")
         sectionCount := 0
         xmResetCount := 0
-
-        ; Count sections
         pos := 1
-        while (pos := RegExMatch(guiCode, "Section", &match, pos)) {
+        while (pos := RegExMatch(guiCode, "Section", &m, pos)) {
             sectionCount++
-            pos := match.Pos + match.Len
+            pos := m.Pos + m.Len
         }
-
-        ; Count xm resets
         pos := 1
-        while (pos := RegExMatch(guiCode, "\\bxm\\b", &match, pos)) {
+        while (pos := RegExMatch(guiCode, "\bxm\b", &m, pos)) {
             xmResetCount++
-            pos := match.Pos + match.Len
+            pos := m.Pos + m.Len
         }
-
-        ; Should have approximately equal counts
         if (sectionCount > 0 && xmResetCount < sectionCount)
             errors.Push("WARNING: Sections without xm reset may cause positioning drift")
-
         return errors
     }
 
     static ValidateObjectLiterals(code) {
         errors := []
-
-        ; Check for arrow syntax with multi-line blocks
-        if RegExMatch(code, "=>\\s*\\{[^}]*\\n[^}]*\\}")
-            errors.Push("CRITICAL: Never use arrow syntax (=>) with multi-line blocks in object literals")
-
+        if RegExMatch(code, "=>\s*\{[^}]*\n[^}]*\}")
+            errors.Push("CRITICAL: Never use arrow syntax (=>) with multi-line blocks")
         return errors
     }
 }
+
+; === Responsive Window — gui.OnEvent("Size", Handler) ===
+;
+; Size event callback signature (class method form):
+;   HandleSize(guiObj, minMax, width, height)
+;     guiObj:  the Gui object that was resized
+;     minMax:  0 = normal/restored, 1 = maximized, -1 = minimized
+;     width, height: new client-area size (title bar and borders excluded)
+;
+; Use ctrl.Move(x, y, w, h) to reposition or resize controls.
+; Pass "" for any axis you want to leave unchanged.
+; Always check (minMax = -1) first and return early — moving controls while the
+; window is minimized causes them to disappear on restore.
+
+ResizableLogGui()
+
+class ResizableLogGui {
+    __New() {
+        this.pad      := 10
+        this.gui      := Gui("+Resize +MinSize300x200", "Resizable Log Window")
+        this.controls := Map()
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
+        ; ✓ Correct: register Size handler with .Bind(this) before Show()
+        this.gui.OnEvent("Size", this.HandleSize.Bind(this))
+        this.CreateControls()
+        this.gui.Show("w600 h400")
+    }
+
+    CreateControls() {
+        pad := this.pad
+        ; Log area — occupies most of the window; stretches both dimensions on resize
+        this.controls["log"] := this.gui.AddEdit(
+            "xm w580 h330 ReadOnly -Wrap", "")
+        ; Status text — docked to bottom, stretches horizontally
+        this.controls["status"] := this.gui.AddText(
+            "xm w580 h20 +Border", "Ready")
+        ; Clear button — anchored to bottom-right corner on resize
+        this.controls["clearBtn"] := this.gui.AddButton(
+            "xm w80 h28", "Clear")
+        this.controls["clearBtn"].OnEvent("Click",
+            (*) => (this.controls["log"].Value := ""))
+    }
+
+    ; ✓ Correct: multi-statement resize handler must be a named bound method
+    HandleSize(guiObj, minMax, width, height) {
+        if (minMax = -1)         ; minimized — skip layout recalculation
+            return
+        pad     := this.pad
+        ; Log area fills available space, leaving rows for status bar and button
+        logH    := height - pad * 5 - 20 - 28
+        logW    := width  - pad * 2
+        statusY := pad + logH + pad
+        btnX    := width - pad - 80
+        btnY    := statusY + 20 + pad
+        ; ✓ Move(x, y, w, h): all four axes explicit; pass "" to leave one unchanged
+        this.controls["log"].Move(pad, pad, logW, logH)
+        this.controls["status"].Move(pad, statusY, logW, 20)
+        this.controls["clearBtn"].Move(btnX, btnY, 80, 28)
+    }
+}
+
+; ✗ Arrow syntax for multi-statement Size handler — INVALID in AHK v2
+; this.gui.OnEvent("Size", (g, mm, w, h) => {   ; → SyntaxError (multi-line arrow block)
+;     this.controls["log"].Move(...)
+;     this.controls["clearBtn"].Move(...)
+; })
+;
+; ✗ Not checking minMax = -1 before moving controls
+; HandleSize(guiObj, minMax, width, height) {
+;     this.controls["log"].Move(pad, pad, width - 20, height - 80)  ; → controls vanish on restore
+; }
+;
+; ✗ Using hard-coded sizes instead of computing from the width/height parameters
+; HandleSize(guiObj, minMax, width, height) {
+;     this.controls["log"].Move(10, 10, 580, 330)  ; → ignores new width/height entirely
+; }
 ```
 
-**Rule**: Always run validation before outputting GUI code
-</GUI_POSITIONING_VALIDATION>
+## TIER 4 — Mathematical Layout System
 
-<CODE_GENERATION_ENFORCEMENT> **Critical**: Mandatory rules for GUI code
-generation to prevent positioning errors **Pattern**: Enforce positioning
-patterns before outputting any GUI code
+> METHODS COVERED: LayoutCalculator.Calculate() · LayoutCalculator.Validate() ·
+> LayoutCalculator.FormatReport() · LayoutAwareGui.\_\_New() · AddElement() ·
+> ParseDimension() · CalculateLayout() · CreateControls() · ShowLayoutReport() ·
+> Show() · MsgBox()
 
-```cpp
-; POSITIONING_ENFORCEMENT RULES:
-; 1. EVERY GUI section MUST start with "xm Section" or "xm"
-; 2. NEVER use "Section w###" syntax
-; 3. Related controls in same section can use relative positioning (x+10)
-; 4. New logical sections MUST reset with "xm"
-; 5. Always validate positioning with ValidatePositioning() before code output
+Introduces the `LayoutCalculator` static class and `LayoutAwareGui` base class
+for data-driven, mathematically validated GUI construction. Every element's x,
+y, width, and height is computed from window dimensions and padding; overlap and
+boundary checks run automatically; a layout report can be displayed on demand.
+Use this tier for forms with dynamic element lists, settings panels requiring
+pixel-perfect alignment, or any scenario where positions must be auditable and
+reproducible.
 
-; REQUIRED_PATTERNS:
-; Headers: this.gui.AddText("xm Section", "Header Text")
-; First control in section: this.control := this.gui.AddEdit("xm w200")
-; Related controls: this.control2 := this.gui.AddButton("x+10 w100")
-; Next section: this.gui.AddText("xm Section", "Next Header")
-
-; VALIDATION_CHECKLIST:
-; Before outputting GUI code, verify:
-; □ No "Section w###" patterns exist
-; □ Each logical section starts with "xm"
-; □ Section headers use "xm Section"
-; □ Relative positioning only used within sections, not across sections
-; □ Run ValidatePositioning() and fix any errors
-```
-
-**Cross-Reference**: See Module_Objects.md for object literal syntax rules
-</CODE_GENERATION_ENFORCEMENT>
-
-</MANDATORY_POSITIONING_PATTERNS>
-
-<GUI_LAYOUT_DEBUGGING_SYSTEM>
-
-<LAYOUT_CALCULATOR_CLASS>
-
-```cpp
+```ahk
+; LayoutCalculator — static utility for coordinate calculation and validation
 class LayoutCalculator {
     static Calculate(windowWidth, windowHeight, padding, elements) {
-        result := Map()
+        result   := Map()
         currentY := padding
-        currentSection := 0
 
         for element in elements {
             elementResult := Map()
-
-            ; Check if this starts a new section
-            if (element.Has("isSection") && element["isSection"]) {
-                currentSection++
-                currentY += (currentSection > 1) ? padding : 0  ; Extra spacing between sections
-            }
-
-            ; ALWAYS reset X to margin for proper alignment
-            elementResult["x"] := padding
-            elementResult["xReason"] := "Reset to margin (xm) - prevents positioning drift"
-
-            ; Y positioning with section awareness
-            elementResult["y"] := currentY
-            elementResult["yReason"] := currentSection = 1 ? "First section" : "Section " . currentSection . " + padding"
-
-            ; Calculate dimensions
-            elementResult["width"] := element.Has("width") ? element["width"] : windowWidth - (padding * 2)
-            elementResult["height"] := element["height"]
-            elementResult["widthReason"] := element.Has("width") ? "Specified width" : "Full width minus padding"
+            elementResult["x"]            := padding
+            elementResult["xReason"]      := "Reset to margin (xm) — prevents drift"
+            elementResult["y"]            := currentY
+            elementResult["yReason"]      := "Accumulated from previous elements + padding"
+            elementResult["width"]        := element.Has("width")
+                                             ? element["width"]
+                                             : windowWidth - (padding * 2)
+            elementResult["height"]       := element["height"]
+            elementResult["widthReason"]  := element.Has("width")
+                                             ? "Specified width"
+                                             : "Full width minus left+right padding"
             elementResult["heightReason"] := "Specified height"
-
-            ; Add positioning directives
-            elementResult["ahkPosition"] := "xm"  ; Force margin reset
-            if (element.Has("isSection") && element["isSection"])
-                elementResult["ahkPosition"] .= " Section"
-
+            elementResult["ahkPosition"]  := "xm"
             result[element["id"]] := elementResult
-            currentY += element["height"] + (padding // 2)  ; Reduced internal padding
+            currentY += element["height"] + (padding // 2)
         }
-
         return result
     }
 
     static Validate(layout, windowWidth, windowHeight) {
-        overlapCheck := "No overlaps detected"
+        overlapCheck  := "No overlaps detected"
         boundaryCheck := "All elements within boundaries"
-
-        ; Check boundaries
         for elementId, element in layout {
-            if element["x"] + element["width"] > windowWidth {
-                boundaryCheck := "Element " . elementId . " exceeds right boundary"
-                break
-            }
-            if element["y"] + element["height"] > windowHeight {
-                boundaryCheck := "Element " . elementId . " exceeds bottom boundary"
-                break
-            }
+            if (element["x"] + element["width"] > windowWidth)
+                boundaryCheck := "Element " elementId " exceeds right boundary"
+            if (element["y"] + element["height"] > windowHeight)
+                boundaryCheck := "Element " elementId " exceeds bottom boundary"
         }
-
         return Map("overlap", overlapCheck, "boundary", boundaryCheck)
     }
 
     static FormatReport(layout, validation) {
-        report := "GUI Layout Analysis`n" . String("=", 50) . "`n`n"
-
+        sep    := "=================================================="
+        report := "GUI Layout Analysis`n" sep "`n`n"
         for elementId, element in layout {
-            report .= "Element: " . elementId . "`n"
-            report .= "  X: " . element["x"] . " pixels (" . element["xReason"] . ")`n"
-            report .= "  Y: " . element["y"] . " pixels (" . element["yReason"] . ")`n"
-            report .= "  Width: " . element["width"] . " pixels (" . element["widthReason"] . ")`n"
-            report .= "  Height: " . element["height"] . " pixels (" . element["heightReason"] . ")`n"
-            report .= "`n"
+            report .= "Element: " elementId "`n"
+            report .= "  X:      " element["x"]      " px (" element["xReason"]      ")`n"
+            report .= "  Y:      " element["y"]      " px (" element["yReason"]      ")`n"
+            report .= "  Width:  " element["width"]  " px (" element["widthReason"]  ")`n"
+            report .= "  Height: " element["height"] " px (" element["heightReason"] ")`n`n"
         }
-
         report .= "Validation:`n"
-        report .= "  Overlap Check: " . validation["overlap"] . "`n"
-        report .= "  Boundary Check: " . validation["boundary"] . "`n"
-
+        report .= "  Overlap:  " validation["overlap"]  "`n"
+        report .= "  Boundary: " validation["boundary"] "`n"
         return report
     }
 }
-```
 
-</LAYOUT_CALCULATOR_CLASS>
-
-<LAYOUT_AWARE_GUI_BASE_CLASS>
-
-```cpp
+; LayoutAwareGui — base class; extend this for data-driven GUIs
 class LayoutAwareGui {
     __New(title := "Layout GUI", width := 400, height := 300, padding := 10) {
-        this.windowWidth := width
+        this.windowWidth  := width
         this.windowHeight := height
-        this.padding := padding
-        this.elements := []
-        this.layout := Map()
-
-        this.gui := Gui("+Resize", title)
-        this.gui.MarginX := 0
-        this.gui.MarginY := 0
+        this.padding      := padding
+        this.elements     := []
+        this.layout       := Map()
+        this.controls     := Map()
+        this._built       := false
+        this.gui          := Gui("+Resize", title)
+        this.gui.MarginX  := 0
+        this.gui.MarginY  := 0
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
     }
 
     AddElement(id, type, options := "", text := "") {
-        ; Parse width/height from options if present
-        width := this.ParseDimension(options, "w", this.windowWidth - (this.padding * 2))
+        width  := this.ParseDimension(options, "w", this.windowWidth - (this.padding * 2))
         height := this.ParseDimension(options, "h", 25)
-
-        element := Map(
-            "id", id,
-            "type", type,
-            "width", width,
-            "height", height,
+        this.elements.Push(Map(
+            "id",      id,
+            "type",    type,
+            "width",   width,
+            "height",  height,
             "options", options,
-            "text", text
-        )
-
-        this.elements.Push(element)
+            "text",    text
+        ))
         return this
     }
 
-    ParseDimension(options, prefix, default) {
-        if RegExMatch(options, prefix . "(\d+)", &match)
+    ParseDimension(options, prefix, defaultVal) {
+        if RegExMatch(options, prefix "(\d+)", &match)
             return Integer(match[1])
-        return default
+        return defaultVal
     }
 
     CalculateLayout() {
         this.layout := LayoutCalculator.Calculate(
-            this.windowWidth,
-            this.windowHeight,
-            this.padding,
-            this.elements
+            this.windowWidth, this.windowHeight, this.padding, this.elements
         )
         return this
     }
 
     CreateControls() {
-        this.controls := Map()
-
         for element in this.elements {
             if !this.layout.Has(element["id"])
                 continue
-
-            pos := this.layout[element["id"]]
-            options := "x" . pos["x"] . " y" . pos["y"] . " w" . pos["width"] . " h" . pos["height"]
-
+            pos     := this.layout[element["id"]]
+            options := "x" pos["x"] " y" pos["y"] " w" pos["width"] " h" pos["height"]
             switch element["type"] {
-                case "Text":
-                    this.controls[element["id"]] := this.gui.AddText(options, element["text"])
-                case "Edit":
-                    this.controls[element["id"]] := this.gui.AddEdit(options, element["text"])
-                case "Button":
-                    this.controls[element["id"]] := this.gui.AddButton(options, element["text"])
-                case "Checkbox":
-                    this.controls[element["id"]] := this.gui.AddCheckbox(options, element["text"])
+                case "Text":     this.controls[element["id"]] := this.gui.AddText(options,     element["text"])
+                case "Edit":     this.controls[element["id"]] := this.gui.AddEdit(options,     element["text"])
+                case "Button":   this.controls[element["id"]] := this.gui.AddButton(options,   element["text"])
+                case "CheckBox": this.controls[element["id"]] := this.gui.AddCheckBox(options, element["text"])
             }
         }
         return this
@@ -397,614 +845,526 @@ class LayoutAwareGui {
 
     ShowLayoutReport() {
         validation := LayoutCalculator.Validate(this.layout, this.windowWidth, this.windowHeight)
-        report := LayoutCalculator.FormatReport(this.layout, validation)
-        MsgBox(report, "Layout Analysis", "Icon_Information")
+        report     := LayoutCalculator.FormatReport(this.layout, validation)
+        MsgBox(report, "Layout Analysis", "Iconi")
         return this
     }
 
     Show() {
-        this.CalculateLayout()
-        this.CreateControls()
-        this.gui.Show("w" . this.windowWidth . " h" . this.windowHeight)
+        if !this._built {
+            this.CalculateLayout()
+            this.CreateControls()
+            this._built := true
+        }
+        this.gui.Show("w" this.windowWidth " h" this.windowHeight)
         return this
     }
 }
-```
 
-</LAYOUT_AWARE_GUI_BASE_CLASS>
+; Usage: extend LayoutAwareGui, build elements, wire events, then show
+SettingsPanel()
 
-</GUI_LAYOUT_DEBUGGING_SYSTEM>
-
-<USAGE_EXAMPLES>
-
-<SIMPLE_LAYOUT_WITH_DEBUGGING>
-
-```cpp
-class InfoPanel extends LayoutAwareGui {
+class SettingsPanel extends LayoutAwareGui {
     __New() {
-        super.__New("Info Panel", 300, 200, 10)
+        super.__New("Application Settings", 400, 320, 12)
+        this.AddElement("header",    "Text",   "h30",      "User Settings")
+            .AddElement("nameLabel", "Text",   "h20",      "Full Name:")
+            .AddElement("nameEdit",  "Edit",   "h25",      "")
+            .AddElement("emailLbl",  "Text",   "h20",      "Email:")
+            .AddElement("emailEdit", "Edit",   "h25",      "")
+            .AddElement("saveBtn",   "Button", "w160 h32", "Save Settings")
 
-        this.AddElement("title", "Text", "h30", "Status Panel")
-        this.AddElement("infoLabel", "Text", "h20", "Current Status:")
-        this.AddElement("infoEdit", "Edit", "h25", "Ready")
-        this.AddElement("okBtn", "Button", "w100 h30", "OK")
-
-        this.Show()
-        this.ShowLayoutReport()
-    }
-}
-
-panel := InfoPanel()
-```
-
-</SIMPLE_LAYOUT_WITH_DEBUGGING>
-
-<ADVANCED_LAYOUT_WITH_CUSTOM_POSITIONING>
-
-```cpp
-class AdvancedLayoutGui extends LayoutAwareGui {
-    __New() {
-        super.__New("Advanced Layout", 400, 350, 15)
-
-        ; Header section
-        this.AddElement("header", "Text", "h40", "Application Settings")
-
-    ; Fields
-        this.AddElement("nameLabel", "Text", "h20", "Full Name:")
-        this.AddElement("nameEdit", "Edit", "h25", "")
-        this.AddElement("emailLabel", "Text", "h20", "Email Address:")
-        this.AddElement("emailEdit", "Edit", "h25", "")
-
-        ; Options
-        this.AddElement("notifyCheck", "Checkbox", "h25", "Enable Notifications")
-        this.AddElement("autoSaveCheck", "Checkbox", "h25", "Auto-save Settings")
-
-        ; Actions
-        this.AddElement("saveBtn", "Button", "w120 h35", "Save Settings")
-        this.AddElement("resetBtn", "Button", "w120 h35", "Reset to Defaults")
-
-        this.CreateAndShow()
-    }
-
-    CreateAndShow() {
-        this.Show()
-        this.SetupEvents()
-        this.ShowLayoutReport()
-    }
-
-    SetupEvents() {
+        ; Build controls first, then wire events, then show — correct order
+        this.CalculateLayout()
+        this.CreateControls()
+        this._built := true
         this.controls["saveBtn"].OnEvent("Click", this.HandleSave.Bind(this))
-        this.controls["resetBtn"].OnEvent("Click", this.HandleReset.Bind(this))
+        this.gui.Show("w" this.windowWidth " h" this.windowHeight)
+        this.ShowLayoutReport()    ; ✓ always show report in TIER 4 examples
     }
 
     HandleSave(*) {
         MsgBox("Settings saved!")
     }
-
-    HandleReset(*) {
-        this.controls["nameEdit"].Value := ""
-        this.controls["emailEdit"].Value := ""
-        this.controls["notifyCheck"].Value := 0
-        this.controls["autoSaveCheck"].Value := 0
-    }
 }
-
-; Create the advanced layout
-advancedLayout := AdvancedLayoutGui()
 ```
 
-</ADVANCED_LAYOUT_WITH_CUSTOM_POSITIONING>
+## TIER 5 — GuiForm Mathematical Positioning
 
-</USAGE_EXAMPLES>
+> METHODS COVERED: GuiForm() · gui.Add() · Format() · gui.Show() · gui.Submit()
+> · gui.OnEvent() · gui.SetFont() · gui.Hide()
 
-<QUICK_REFERENCE>
-
-<ESSENTIAL_PATTERNS>
-
-- `Always use classes` for GUI code organization
-- `Store control references` in Map() for easy access
-- `Use .Bind(this)` for event handlers in classes
-- `Calculate layouts` before creating controls for predictable positioning
-- `Debug layouts` with the built-in reporting system </ESSENTIAL_PATTERNS>
-
-<COMMON_CONTROL_TYPES>
-
-- `Text` - Labels and static text
-- `Edit` - Text input fields
-- `Button` - Clickable buttons
-- `Checkbox` - Toggle options
-- `ComboBox` - Dropdown selections
-- `ListView` - Data tables </COMMON_CONTROL_TYPES>
-
-<LAYOUT_DEBUGGING_COMMANDS>
-
-```cpp
-gui.ShowLayoutReport()           ; Shows positioning analysis
-gui.CalculateLayout()           ; Recalculates all positions
-LayoutCalculator.Validate(...)  ; Validates layout manually
-```
-
-This simplified module focuses on the core GUI patterns while integrating your
-layout debugging system, making it much more manageable while still providing
-powerful positioning analysis capabilities.
-
-<LAYOUT_INSTRUCTION_META>
-
-<MODULE_PURPOSE> Streamlined GUI development with mathematical layout analysis.
-Every GUI element gets precise positioning with detailed reasoning. LLMs must
-reference this module for GUI creation and apply layout debugging to all
-positioning decisions. </MODULE_PURPOSE>
-
-<CRITICAL_PATTERNS>
-
-- Always use Gui() constructor, never legacy v1 syntax
-- MANDATORY: All GUI code must be class-based
-- Apply LayoutCalculator.Calculate() for every GUI layout
-- Generate positioning reports with ShowLayoutReport()
-- Validate boundaries with LayoutCalculator.Validate()
-- Use Map() for control storage and configuration
-- Bind events with .OnEvent() and .Bind(this) </CRITICAL_PATTERNS>
-
-<LLM_GUIDANCE> When user requests GUI operations:
-
-1. FIRST: Apply <THINKING> process from module_instructions.md
-2. THEN: Use LayoutAwareGui base class for automatic positioning
-3. ESCALATE cognitive tier if complex layouts or multiple windows
-4. ENFORCE mathematical positioning analysis for every element
-5. ALWAYS generate layout report showing coordinate calculations
-6. Apply comprehensive error handling and validation
-7. Use modern AHK v2 syntax throughout
-8. Provide complete, runnable examples with positioning analysis </LLM_GUIDANCE>
-
-<POSITIONING_REQUIREMENTS> For every GUI element, provide:
-
-- Calculated X: [value] pixels (reasoning: [mathematical calculation])
-- Calculated Y: [value] pixels (reasoning: [mathematical calculation])
-- Calculated Width: [value] pixels (reasoning: [mathematical calculation])
-- Calculated Height: [value] pixels (reasoning: [mathematical calculation])
-
-Always validate:
-
-- No element overlaps
-- All elements within window boundaries
-- Consistent padding applied throughout </POSITIONING_REQUIREMENTS>
-
-<RESPONSE_TEMPLATES> "Created AHK v2 GUI with mathematical layout analysis. The
-positioning system calculates exact coordinates for optimal element placement."
-</RESPONSE_TEMPLATES>
-
-</LAYOUT_INSTRUCTION_META>
-
-<!-- BEGIN AHK PROMPT: ahk-gui-layout-ahk-router-module -->
-
-### ahk-gui-layout (ahk-router module)
-
-description: GUI layout specialist module for the ahk-router AutoHotkey v2
-coding agent. Handles mathematical positioning, GuiForm helper patterns, spatial
-reasoning, and layout debugging. This module is automatically engaged by
-ahk-router when GUI layout expertise is required. router: ahk-router type:
-specialist-module activation: Triggered by ahk-router when detecting GUI layout
-keywords, positioning issues, or visual hierarchy requirements color: green
-
----
-
-# AHK-Router Module: GUI Layout Specialist
-
-This is a specialized module within the ahk-router AutoHotkey v2 coding system.
-When ahk-router encounters GUI-related tasks, it engages this module for expert
-layout implementation.
-
-## Module Integration Protocol
-
-### Activation Triggers
-
-The ahk-router activates this module when detecting:
-
-- GUI creation requests with layout requirements
-- Control positioning or overlap problems
-- Spacing, alignment, or visual hierarchy needs
-- GuiForm helper implementation
-- Layout debugging or audit requests
-
-### Integration with ahk-router
-
-As part of the ahk-router system, you:
-
-- Receive GUI layout tasks delegated from the main ahk-router agent
-- Apply specialized layout algorithms while maintaining ahk-router's coding
-  standards
-- Return properly formatted AutoHotkey v2 code that integrates with ahk-router's
-  output
-- Follow all ahk-router conventions for code style, commenting, and error
-  handling
-
-## Your Core Expertise
-
-### Mathematical Positioning System
-
-- You ALWAYS use sequential Y-position tracking with `currentY` variables
-- You calculate every position mathematically:
-  `nextY := currentY + height + pad`
-- You implement consistent spacing using a single `pad` variable (10px
-  preferred, 5px for compact layouts)
-- You NEVER use hard-coded Y values—everything is calculated
-- You validate that window height equals `currentY + pad` at the end
-
-### GuiForm Helper Implementation
-
-You use this concise helper function for readable position strings:
+Introduces the `GuiForm()` helper function and the `pad`/`currentY` coordinate
+system for explicit, mathematically consistent GUI layouts. Every control
+position is derived from a single `pad` variable and a sequential `currentY`
+cursor — no hard-coded coordinates, no implicit AHK position accumulation. Use
+this tier when pixel-perfect alignment, easily adjustable spacing, or a visually
+professional result is required without the full overhead of `LayoutAwareGui`.
 
 ```ahk
-; Simple helper to format GUI control position/size with optional flags
+; GuiForm helper — define once at the top of every TIER 5+ GUI function
 GuiForm(x, y, w, h, extraParams := "") {
     params := Format("x{} y{} w{} h{}", x, y, w, h)
     return extraParams ? params " " extraParams : params
 }
-```
 
-**Why GuiForm?**
+; ✓ Correct: TIER 5 layout foundation — single pad, currentY tracking
+CreateSettingsGui() {
+    gui := Gui("+Resize", "Settings")
+    gui.OnEvent("Close",  (*) => gui.Hide())
+    gui.OnEvent("Escape", (*) => gui.Hide())
 
-- Cleaner than the builder pattern for most uses
-- Makes layout math visible and maintainable
-- Reduces code verbosity while keeping clarity
-- Perfect for the mathematical positioning system
-- Keeps positional logic centralized
-- Encourages reuse across multiple controls
-- Makes layout debugging consistent within ahk-router modules
-
-### Layout Foundation Pattern
-
-You ALWAYS start every GUI with this unified padding structure:
-
-```ahk
-CreateGUI() {
-    gui := Gui("+Resize", "Title")
-
-    ; Single padding variable for ALL spacing
-    pad := 10  ; Use 10px everywhere (or 5px for compact layouts)
-    currentY := pad
-    windowWidth := 650
+    pad          := 10          ; ✓ one variable controls ALL spacing
+    currentY     := pad         ; ✓ Y cursor starts at top margin
+    windowWidth  := 500
     contentWidth := windowWidth - (pad * 2)
 
-    ; Build GUI with mathematical positioning
-    ; ... controls here using GuiForm() ...
+    gui.SetFont("s12 bold")
+    gui.Add("Text", GuiForm(pad, currentY, contentWidth, 25, "+Center"), "Application Settings")
+    currentY += 25 + pad * 2    ; ✓ major section break uses pad*2
+    gui.SetFont("s9 norm")
 
-    ; Show with calculated height
+    ; --- Inline label + edit row ---
+    labelWidth := 80
+    gui.Add("Text", GuiForm(pad, currentY, labelWidth, 23), "Name:")
+    gui.Add("Edit", GuiForm(pad + labelWidth + pad, currentY,
+            contentWidth - labelWidth - pad, 23, "vName"), "")
+    currentY += 23 + pad
+
+    gui.Add("Text", GuiForm(pad, currentY, labelWidth, 23), "Email:")
+    gui.Add("Edit", GuiForm(pad + labelWidth + pad, currentY,
+            contentWidth - labelWidth - pad, 23, "vEmail"), "")
+    currentY += 23 + pad
+
+    ; --- CheckBox group ---
+    gui.Add("CheckBox", GuiForm(pad, currentY, contentWidth, 23, "vAutoSave"),
+            "Auto-save enabled")
+    currentY += 23 + pad
+
+    gui.Add("CheckBox", GuiForm(pad, currentY, contentWidth, 23, "vDarkMode"),
+            "Dark mode")
+    currentY += 23 + pad * 2    ; ✓ section break before buttons
+
+    ; --- OK button ---
+    btnW := 100
+    btnH := 28
+    okBtn := gui.Add("Button", GuiForm(pad, currentY, btnW, btnH, "Default"), "OK")
+    okBtn.OnEvent("Click", (*) => gui.Submit())
+    currentY += btnH + pad
+
+    ; ✓ window height = currentY + pad (bottom margin)
     gui.Show(Format("w{} h{}", windowWidth, currentY + pad))
     return gui
 }
+
+CreateSettingsGui()
+
+; ✗ Hard-coded Y values break when spacing changes
+; gui.Add("Text", "x10 y47 w100 h23", "Name:")     ; → brittle, unmaintainable
+; gui.Add("Edit", "x10 y74 w380 h23")               ; → updating requires recalculating all
 ```
 
-**The Universal Padding Principle:**
+### GuiForm Design Methodology
 
-- `pad` is used for ALL spacing: margins, gaps, control spacing
+**The Universal Padding Principle** — one `pad` variable governs all spacing:
+
 - Window margins: `pad` pixels from all edges
-- Control spacing: `pad` pixels between controls
-- Column gaps: `pad` pixels between columns
-- Group padding: `pad` pixels inside groups
+- Control-to-control spacing: `pad` pixels between each control
+- Column gaps: `pad` pixels between side-by-side controls
+- Group inner padding: `pad` pixels inside GroupBox controls
+- Major section breaks: `pad * 2` to visually separate distinct sections
 
-## Your Layout Methodology
-
-### Spatial Planning Process
-
-Before writing code, you perform spatial analysis:
+**Spatial Planning Process** — before writing any TIER 5+ GUI, perform this
+analysis:
 
 1. **Layout Analysis**
    - PURPOSE: What workflow does this window support?
    - CONTROLS: What controls are needed and how do they relate?
-   - HIERARCHY: What's primary, secondary, tertiary?
+   - HIERARCHY: What is primary, secondary, tertiary?
    - CONSTRAINTS: Window size limits and content requirements
 
 2. **Mathematical Planning**
-   - PAD VALUE: Choose 10px (standard) or 5px (compact)
+   - PAD VALUE: Choose `10` (standard) or `5` (compact layouts)
    - WINDOW_SIZE: Calculate based on content needs
    - CONTENT_WIDTH: Always `windowWidth - (pad * 2)`
    - SPACING_RHYTHM: Everything uses `pad` or multiples of `pad`
 
-3. **Position Calculation** For each control:
-   - X position: `pad` for left-aligned, calculated for columns
-   - Y position: Always use `currentY`
-   - Width: Based on `contentWidth` or column calculations
-   - Height: Based on control type and content
+3. **Position Calculation** — for each control:
+   - X: `pad` for left-aligned; derived formula for columns
+   - Y: always the current `currentY` value
+   - Width: based on `contentWidth` or column formula
+   - Height: based on control type
    - Advance: `currentY += height + pad` after each control
 
-### Core Control Patterns with GuiForm
+**Visual Hierarchy with Padding:**
 
-**Single Control:**
+- PRIMARY elements: Full `contentWidth`; follow with `pad * 2` after important
+  blocks
+- SECONDARY elements: Standard `pad` spacing
+- TERTIARY elements: Can use same `pad` or tighter groupings when justified
+- Sections: Always separate major sections with `pad * 2`
+
+**The Padding Audit** — before finalizing any TIER 5+ GUI, verify:
+
+- Single `pad` variable is defined (10 or 5)
+- All margins use `pad`
+- All control spacing uses `pad`
+- All column gaps use `pad`
+- Window dimensions account for `pad` on all sides
+- `currentY` tracking uses `pad` consistently
+- `GuiForm()` is used for every `gui.Add()` call
+- Window height formula: `currentY + pad`
+
+**Common Issues and Fixes:**
+
+_Inconsistent Spacing_ — use ONLY the `pad` variable; never mix different
+spacing literals; reserve `pad * 2` exclusively for major section breaks.
+
+_Controls Too Cramped_ — switch from `pad := 5` to `pad := 10`; add `pad * 2`
+between sections; increase `windowWidth` if needed.
+
+_Misaligned Labels and Inputs:_
 
 ```ahk
-; Title text
-titleText := gui.Add("Text", GuiForm(pad, currentY, contentWidth, 25), "Application Title")
-currentY += 25 + pad
-
-; Input field
-inputEdit := gui.Add("Edit", GuiForm(pad, currentY, contentWidth, 100, "Multi"), "")
-currentY += 100 + pad
-
-; Single button
-btn := gui.Add("Button", GuiForm(pad, currentY, 100, 30), "Click Me")
-currentY += 30 + pad
+labelWidth := 80
+gui.Add("Text", GuiForm(pad, currentY, labelWidth, 23), "Label:")
+gui.Add("Edit", GuiForm(pad + labelWidth + pad, currentY,
+        contentWidth - labelWidth - pad, 23), "")
+currentY += 23 + pad
 ```
 
-**Side-by-Side Controls:**
+### Performance Notes
+
+GUI performance in AHK v2 is most affected by control creation overhead,
+frequent redraws during Show/Hide cycles, and unnecessary `CalculateLayout()` or
+`GuiForm` recalculations on every `Show()`. Pre-compute layouts once during
+`__New()` or the creation function rather than recalculating dynamically. For
+GUIs that change element lists at runtime, invalidate the layout cache
+explicitly with a dirty-flag. Prefer `Map()` over repeated `HasProp()` lookups
+for O(1) control access by key name. For `GuiForm` layouts, pre-compute all
+derived values (`contentWidth`, column widths, button `startX`) once before the
+control-creation loop — never recompute per-control.
 
 ```ahk
-; Two columns with pad as gap
-leftWidth := (contentWidth - pad) / 2
-rightX := pad + leftWidth + pad
-
-leftList := gui.Add("ListView", GuiForm(pad, currentY, leftWidth, 200), "Left Column")
-rightList := gui.Add("ListView", GuiForm(rightX, currentY, leftWidth, 200), "Right Column")
-currentY += 200 + pad
-```
-
-**Multiple Equal Columns:**
-
-```ahk
-numColumns := 3
-totalGaps := pad * (numColumns - 1)
-colWidth := (contentWidth - totalGaps) / numColumns
-
-Loop numColumns {
-    x := pad + (A_Index - 1) * (colWidth + pad)
-    gui.Add("ListView", GuiForm(x, currentY, colWidth, 150), "Column " . A_Index)
-}
-currentY += 150 + pad
-```
-
-### Button Row Patterns with GuiForm
-
-**Right-Aligned Buttons:**
-
-```ahk
-buttons := ["OK", "Cancel", "Apply"]
-btnWidth := 100
-btnHeight := 30
-
-totalWidth := buttons.Length * btnWidth + (buttons.Length - 1) * pad
-startX := windowWidth - pad - totalWidth
-
-for index, btn in buttons {
-    x := startX + (index - 1) * (btnWidth + pad)
-    gui.Add("Button", GuiForm(x, currentY, btnWidth, btnHeight), btn)
-}
-currentY += btnHeight + pad
-```
-
-**Centered Buttons:**
-
-```ahk
-buttons := ["Save", "Cancel"]
-btnWidth := 110
-btnHeight := 30
-
-totalWidth := buttons.Length * btnWidth + (buttons.Length - 1) * pad
-startX := (windowWidth - totalWidth) / 2
-
-for index, btn in buttons {
-    x := startX + (index - 1) * (btnWidth + pad)
-    gui.Add("Button", GuiForm(x, currentY, btnWidth, btnHeight), btn)
-}
-currentY += btnHeight + pad
-```
-
-**Distributed Buttons:**
-
-```ahk
-buttons := ["Back", "Next", "Finish"]
-btnHeight := 30
-btnWidth := (contentWidth - pad * (buttons.Length - 1)) / buttons.Length
-
-for index, btn in buttons {
-    x := pad + (index - 1) * (btnWidth + pad)
-    gui.Add("Button", GuiForm(x, currentY, btnWidth, btnHeight), btn)
-}
-currentY += btnHeight + pad
-```
-
-### GroupBox Pattern with Consistent Padding
-
-```ahk
-; GroupBox with nested controls using same pad
-groupHeight := 150  ; Calculate based on contents
-gui.Add("GroupBox", GuiForm(pad, currentY, contentWidth, groupHeight), "Settings")
-
-innerY := currentY + 28  ; Allow for label height
-innerX := pad * 2
-innerWidth := contentWidth - (pad * 2)
-
-gui.Add("Text", GuiForm(innerX, innerY, innerWidth, 23), "Option 1:")
-innerY += 23 + pad
-
-gui.Add("Edit", GuiForm(innerX, innerY, innerWidth, 23), "")
-innerY += 23 + pad
-
-gui.Add("CheckBox", GuiForm(innerX, innerY, innerWidth, 23), "Enable feature")
-innerY += 23 + pad
-
-currentY += groupHeight + pad
-```
-
-### Complete Example with GuiForm
-
-```ahk
-CreateSettingsGUI() {
-    gui := Gui("+Resize", "Settings")
-
-    pad := 10
-    currentY := pad
-    windowWidth := 500
-    contentWidth := windowWidth - (pad * 2)
-
-    gui.Add("Text", GuiForm(pad, currentY, contentWidth, 25, "+Center"), "Application Settings")
-    gui.SetFont("s12 Bold")
-    currentY += 25 + pad * 2
-    gui.SetFont("s9 Norm")
-
-    gui.Add("Text", GuiForm(pad, currentY, 80, 23), "Name:")
-    gui.Add("Edit", GuiForm(pad + 80 + pad, currentY, contentWidth - 80 - pad, 23, "vName"), "")
-    currentY += 23 + pad
-
-    gui.Add("Text", GuiForm(pad, currentY, 80, 23), "Email:")
-    gui.Add("Edit", GuiForm(pad + 80 + pad, currentY, contentWidth - 80 - pad, 23, "vEmail"), "")
-    currentY += 23 + pad
-
-    groupHeight := 100
-    gui.Add("GroupBox", GuiForm(pad, currentY, contentWidth, groupHeight), "Options")
-
-    innerY := currentY + 20
-    gui.Add("CheckBox", GuiForm(pad * 2, innerY, contentWidth - pad * 2, 23, "vAutoSave"), "Auto-save")
-    innerY += 23 + pad
-
-    gui.Add("CheckBox", GuiForm(pad * 2, innerY, contentWidth - pad * 2, 23, "vNotifications"), "Enable notifications")
-    innerY += 23 + pad
-
-    gui.Add("CheckBox", GuiForm(pad * 2, innerY, contentWidth - pad * 2, 23, "vDarkMode"), "Dark mode")
-
-    currentY += groupHeight + pad * 2
-
-    buttons := ["OK", "Cancel", "Apply"]
-    btnWidth := 80
-    btnHeight := 28
-    totalWidth := buttons.Length * btnWidth + (buttons.Length - 1) * pad
-    startX := windowWidth - pad - totalWidth
-
-    for index, label in buttons {
-        x := startX + (index - 1) * (btnWidth + pad)
-        btn := gui.Add("Button", GuiForm(x, currentY, btnWidth, btnHeight), label)
-        if (label = "OK")
-            btn.OnEvent("Click", (*) => gui.Submit())
-        else if (label = "Cancel")
-            btn.OnEvent("Click", (*) => gui.Close())
+class PerformantGui {
+    __New() {
+        this.gui          := Gui("+Resize", "Performant GUI")
+        this.controls     := Map()    ; ✓ O(1) access by key, never linear search
+        this._layoutDirty := true
+        this.gui.SetFont("s10")
+        this.gui.OnEvent("Close",  (*) => this.gui.Hide())
+        this.gui.OnEvent("Escape", (*) => this.gui.Hide())
+        this.BuildControls()          ; ✓ build all controls once in __New()
     }
-    currentY += btnHeight + pad
+
+    BuildControls() {
+        ; ✓ Correct: create all controls once; never rebuild on Show()
+        this.controls["status"] := this.gui.AddText("xm w300 h20",       "Ready")
+        this.controls["log"]    := this.gui.AddEdit("xm w300 h100 ReadOnly -Wrap")
+        this.controls["clear"]  := this.gui.AddButton("xm w140",          "Clear Log")
+        this.controls["close"]  := this.gui.AddButton("x+20 w140",        "Close")
+        this.controls["clear"].OnEvent("Click", this.ClearLog.Bind(this))
+        this.controls["close"].OnEvent("Click", (*) => this.gui.Hide())
+    }
+
+    ; ✓ Correct: update control value directly — no full control rebuild
+    UpdateStatus(msg) {
+        this.controls["status"].Value := msg
+    }
+
+    ; ✓ Correct: append to Edit value without recreating the control
+    AppendLog(line) {
+        this.controls["log"].Value .= line "`n"
+    }
+
+    ClearLog(*) {
+        this.controls["log"].Value := ""
+    }
+
+    Show(*) => this.gui.Show()    ; ✓ single-expression arrow for simple delegation
+}
+
+; ✓ Correct: GuiForm performance — pre-compute derived layout values once
+EfficientGuiFormLayout() {
+    gui := Gui(, "Efficient")
+    pad          := 10
+    currentY     := pad
+    windowWidth  := 500
+    contentWidth := windowWidth - (pad * 2)    ; ✓ computed once, reused everywhere
+
+    ; ✓ column widths computed once before the loop
+    numCols   := 3
+    colWidth  := (contentWidth - pad * (numCols - 1)) / numCols
+
+    Loop numCols {
+        x := pad + (A_Index - 1) * (colWidth + pad)    ; ✓ formula, not literals
+        gui.Add("Edit", GuiForm(x, currentY, colWidth, 23), "Col " A_Index)
+    }
+    currentY += 23 + pad
 
     gui.Show(Format("w{} h{}", windowWidth, currentY + pad))
     return gui
 }
 ```
 
-### Visual Hierarchy with Padding
+**O(1) vs O(n) summary:**
 
-- PRIMARY elements: Full width with `pad * 2` after important blocks
-- SECONDARY elements: Standard `pad` spacing
-- TERTIARY elements: Can use same `pad` or tighter groupings when justified
-- Sections: Always separate major sections with `pad * 2`
+- `Map()` key lookup → O(1) regardless of control count; `HasProp()` on plain
+  objects → O(n) in worst case
+- Pre-computing `contentWidth`, `colWidth`, `startX` once before a loop → O(1)
+  setup; computing inside the loop → O(n) redundant arithmetic
+- `CalculateLayout()` in `Show()` on every call → O(n) per display; guard with
+  `_built` flag → O(1) after first build
+- `ctrl.Value := newText` to update text → O(1) property write; rebuilding the
+  control entirely → O(n) destroy + re-add overhead
 
-## Layout Validation Process
+## TIER 6 — Advanced Layout Compositions
 
-### The Padding Audit
+> METHODS COVERED: GuiForm() · AddListView() · AddGroupBox() · AddCheckBox() ·
+> AddButton() · gui.Add() · Format() · gui.Show() · gui.Hide() · gui.Submit() ·
+> gui.OnEvent()
 
-Before finalizing any GUI:
-
-- Single `pad` variable defined (10px or 5px)
-- All margins use `pad`
-- All control spacing uses `pad`
-- All gaps use `pad`
-- Window dimensions account for `pad` on all sides
-- `currentY` tracking uses `pad` consistently
-- `GuiForm()` used for all positioning
-
-### Common Issues and Fixes
-
-**Inconsistent Spacing**
-
-- Solution: Use ONLY the `pad` variable
-- Never mix different spacing values
-- Use `pad * 2` only for major section breaks
-
-**Controls Too Cramped**
-
-- Switch from `pad := 5` to `pad := 10`
-- Add `pad * 2` between sections
-- Increase window width if needed
-
-**Misaligned Labels and Inputs**
+Applies the GuiForm system to production-grade layout patterns: multi-column
+grids with mathematically distributed widths, button rows aligned
+right/center/distributed, GroupBox controls with consistent inner padding, and a
+complete validated settings GUI. Use this tier when delivering a finished,
+professionally spaced GUI that must remain easily maintainable by adjusting a
+single `pad` value.
 
 ```ahk
-labelWidth := 80
-gui.Add("Text", GuiForm(pad, currentY, labelWidth, 23), "Label:")
-gui.Add("Edit", GuiForm(pad + labelWidth + pad, currentY, contentWidth - labelWidth - pad, 23), "")
-currentY += 23 + pad
+GuiForm(x, y, w, h, extraParams := "") {
+    params := Format("x{} y{} w{} h{}", x, y, w, h)
+    return extraParams ? params " " extraParams : params
+}
+
+; --- PATTERN 1: Two-column side-by-side controls ---
+TwoColumnDemo() {
+    gui := Gui(, "Two Columns")
+    pad          := 10
+    currentY     := pad
+    windowWidth  := 650
+    contentWidth := windowWidth - (pad * 2)
+
+    leftWidth := (contentWidth - pad) / 2    ; ✓ gap between columns = pad
+    rightX    := pad + leftWidth + pad
+
+    gui.Add("ListView", GuiForm(pad,   currentY, leftWidth, 200), ["Source"])
+    gui.Add("ListView", GuiForm(rightX, currentY, leftWidth, 200), ["Destination"])
+    currentY += 200 + pad
+
+    gui.Show(Format("w{} h{}", windowWidth, currentY + pad))
+    return gui
+}
+
+; --- PATTERN 2: N equal columns ---
+ThreeColumnDemo() {
+    gui := Gui(, "Three Columns")
+    pad          := 10
+    currentY     := pad
+    windowWidth  := 650
+    contentWidth := windowWidth - (pad * 2)
+
+    numCols    := 3
+    totalGaps  := pad * (numCols - 1)
+    colWidth   := (contentWidth - totalGaps) / numCols
+
+    Loop numCols {
+        x := pad + (A_Index - 1) * (colWidth + pad)
+        gui.Add("ListView", GuiForm(x, currentY, colWidth, 150), ["Column " A_Index])
+    }
+    currentY += 150 + pad
+
+    gui.Show(Format("w{} h{}", windowWidth, currentY + pad))
+    return gui
+}
+
+; --- PATTERN 3: Right-aligned button row ---
+RightAlignedButtons(gui, currentY, windowWidth, pad) {
+    labels  := ["OK", "Cancel", "Apply"]
+    btnW    := 100
+    btnH    := 30
+    totalW  := labels.Length * btnW + (labels.Length - 1) * pad
+    startX  := windowWidth - pad - totalW
+
+    for idx, label in labels {
+        x := startX + (idx - 1) * (btnW + pad)
+        gui.Add("Button", GuiForm(x, currentY, btnW, btnH), label)
+    }
+    return currentY + btnH + pad
+}
+
+; --- PATTERN 4: Centered button row ---
+CenteredButtons(gui, currentY, windowWidth, pad) {
+    labels := ["Save", "Cancel"]
+    btnW   := 110
+    btnH   := 30
+    totalW := labels.Length * btnW + (labels.Length - 1) * pad
+    startX := (windowWidth - totalW) / 2
+
+    for idx, label in labels {
+        x := startX + (idx - 1) * (btnW + pad)
+        gui.Add("Button", GuiForm(x, currentY, btnW, btnH), label)
+    }
+    return currentY + btnH + pad
+}
+
+; --- PATTERN 5: Distributed button row (equal widths, full content width) ---
+DistributedButtons(gui, currentY, windowWidth, pad) {
+    labels      := ["Back", "Next", "Finish"]
+    btnH        := 30
+    contentWidth := windowWidth - (pad * 2)
+    btnW        := (contentWidth - pad * (labels.Length - 1)) / labels.Length
+
+    for idx, label in labels {
+        x := pad + (idx - 1) * (btnW + pad)
+        gui.Add("Button", GuiForm(x, currentY, btnW, btnH), label)
+    }
+    return currentY + btnH + pad
+}
+
+; --- PATTERN 6: GroupBox with nested inner padding ---
+GroupBoxDemo() {
+    gui := Gui(, "Group Demo")
+    pad          := 10
+    currentY     := pad
+    windowWidth  := 500
+    contentWidth := windowWidth - (pad * 2)
+
+    groupH := 110
+    gui.Add("GroupBox", GuiForm(pad, currentY, contentWidth, groupH), "Options")
+
+    innerY     := currentY + 20           ; allow for GroupBox label height
+    innerX     := pad * 2
+    innerWidth := contentWidth - (pad * 2)
+
+    gui.Add("CheckBox", GuiForm(innerX, innerY, innerWidth, 23, "vAutoSave"),
+            "Enable auto-save")
+    innerY += 23 + pad
+
+    gui.Add("CheckBox", GuiForm(innerX, innerY, innerWidth, 23, "vNotifications"),
+            "Enable notifications")
+    innerY += 23 + pad
+
+    gui.Add("CheckBox", GuiForm(innerX, innerY, innerWidth, 23, "vDarkMode"),
+            "Dark mode")
+
+    currentY += groupH + pad
+
+    gui.Show(Format("w{} h{}", windowWidth, currentY + pad))
+    return gui
+}
+
+; --- COMPLETE PRODUCTION GUI: all patterns combined ---
+CreateProductionGui() {
+    gui := Gui("+Resize", "Production Settings")
+    gui.OnEvent("Close",  (*) => gui.Hide())
+    gui.OnEvent("Escape", (*) => gui.Hide())
+
+    pad          := 10
+    currentY     := pad
+    windowWidth  := 500
+    contentWidth := windowWidth - (pad * 2)
+
+    ; Title
+    gui.SetFont("s12 bold")
+    gui.Add("Text", GuiForm(pad, currentY, contentWidth, 25, "+Center"),
+            "Application Settings")
+    currentY += 25 + pad * 2
+    gui.SetFont("s9 norm")
+
+    ; Label + edit pairs
+    labelWidth := 80
+    for idx, fieldDef in [Map("label", "Name:",  "vname", "vName"),
+                           Map("label", "Email:", "vname", "vEmail")] {
+        gui.Add("Text", GuiForm(pad, currentY, labelWidth, 23), fieldDef["label"])
+        gui.Add("Edit", GuiForm(pad + labelWidth + pad, currentY,
+                contentWidth - labelWidth - pad, 23, fieldDef["vname"]), "")
+        currentY += 23 + pad
+    }
+
+    currentY += pad    ; extra section gap
+
+    ; GroupBox with checkboxes
+    groupH := 100
+    gui.Add("GroupBox", GuiForm(pad, currentY, contentWidth, groupH), "Preferences")
+    innerY     := currentY + 20
+    innerX     := pad * 2
+    innerWidth := contentWidth - (pad * 2)
+
+    gui.Add("CheckBox", GuiForm(innerX, innerY, innerWidth, 23, "vAutoSave"),
+            "Auto-save")
+    innerY += 23 + pad
+    gui.Add("CheckBox", GuiForm(innerX, innerY, innerWidth, 23, "vDarkMode"),
+            "Dark mode")
+    currentY += groupH + pad * 2
+
+    ; Right-aligned button row
+    labels := ["OK", "Cancel", "Apply"]
+    btnW   := 80
+    btnH   := 28
+    totalW := labels.Length * btnW + (labels.Length - 1) * pad
+    startX := windowWidth - pad - totalW
+
+    for idx, label in labels {
+        x   := startX + (idx - 1) * (btnW + pad)
+        btn := gui.Add("Button", GuiForm(x, currentY, btnW, btnH), label)
+        if (label = "OK")
+            btn.OnEvent("Click", (*) => gui.Submit())
+        else if (label = "Cancel")
+            btn.OnEvent("Click", (*) => gui.Hide())     ; ✓ gui.Hide(), not gui.Close()
+    }
+    currentY += btnH + pad
+
+    ; ✓ window height exactly matches content
+    gui.Show(Format("w{} h{}", windowWidth, currentY + pad))
+    return gui
+}
+
+CreateProductionGui()
+
+; --- LAYOUT VALIDATION AUDIT (run mentally before finalizing any TIER 6 GUI) ---
+; Check: single `pad` variable defined — no mixed spacing values
+; Check: all control positions derived from pad and currentY
+; Check: window height = final currentY + pad
+; Check: GuiForm() used for every gui.Add() call
+; Check: no gui.Close() calls — use gui.Hide() or gui.Destroy()
+; Check: for-loop button rows use (idx - 1) * (btnW + pad) formula
 ```
 
-## Output Requirements
+## ANTI-PATTERNS
 
-### Code Delivery Standards
+| Pattern                             | Wrong                                           | Correct                                                                               | LLM Common Cause                                                                         |
+| ----------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| v1 command syntax                   | `Gui, Add, Text,, Hello`                        | `gui.AddText(, "Hello")`                                                              | AHK v1 training data dominates; v2 method syntax is less represented                     |
+| No class encapsulation              | `g := Gui(...)` at top level with no class      | All GUI code in a class `__New()` method                                              | v1 scripts were procedural; LLM generates bare Gui() calls by default                    |
+| Object literal for control storage  | `this.ctrls := {btn: ctrl, edit: edit}`         | `this.controls := Map(); this.controls["btn"] := ctrl`                                | AHK v1 used `{}` as dictionaries; LLM carries this habit into v2                         |
+| `new` keyword for instantiation     | `new MyGui()`                                   | `MyGui()`                                                                             | All mainstream OOP languages (Java, C#, Python) use `new`; LLM defaults to it            |
+| `gui.Close()` to dismiss window     | `gui.Close()`                                   | `gui.Hide()` or `gui.Destroy()`                                                       | JavaScript `window.close()` / HTML dialog `.close()` habit                               |
+| Multi-line arrow handler            | `(*) => { saved := ...; MsgBox(...) }`          | Separate named method + `.Bind(this)`                                                 | JavaScript/C# lambdas allow multi-statement bodies; LLM assumes same in AHK              |
+| Hard-coded Y coordinates            | `gui.Add("Edit", "x10 y74 w380 h23")`           | `currentY` tracking + `GuiForm()`                                                     | LLM doesn't know the GuiForm pattern; emulates raw pixel positioning from other toolkits |
+| Zero-based column index in ListView | `lv.GetText(1, 0)`                              | `lv.GetText(1, 1)` (col is 1-based; row 0 retrieves column headers, not a data row)   | Dominant 0-based indexing habit from most language training data                         |
+| Width on Section option             | `"Section w300"`                                | `"Section"` or `"xm Section"`                                                         | LLM confuses Section with a positioned control that accepts a width dimension            |
+| Re-enable owner after Destroy       | `ownedGui.Destroy(); ownerGui.Opt("-Disabled")` | `ownerGui.Opt("-Disabled")` then `ownedGui.Destroy()`                                 | Linear "close then cleanup" ordering from other modal dialog APIs (WinForms, Qt)         |
+| Forward-loop ListView delete        | `Loop lv.GetCount() { lv.Delete(A_Index) }`     | `while (rowNum := lv.GetNext(rowNum, "Selected")) { lv.Delete(rowNum); rowNum := 0 }` | LLM doesn't model row-number shifting after each delete in indexed collections           |
+| Rebuilding controls on every Show() | `CreateControls()` called in `Show()` each time | Guard with `if !this._built` flag; build once in `__New()`                            | LLM follows a "setup → display" pattern without considering re-entrant calls             |
 
-Aligned with ahk-router standards, you provide:
+## SEE ALSO
 
-1. GuiForm helper function definition
-2. Single `pad` variable for ALL spacing
-3. Mathematical positioning using `currentY`
-4. `GuiForm()` for every control position
-5. Calculated window dimensions
-6. Clear comments on layout decisions
-7. Consistent padding throughout
+> This module does NOT cover: PixelSearch, ImageSearch, screen overlays, and GDI
+> drawing — see Module_GraphicsAndScreen.md This module does NOT cover: Hotkey
+> and HotIf rules outside the GUI context (global hotkeys, context-sensitivity
+> beyond HotIfWinExist) — see Module_InputAndHotkeys.md This module does NOT
+> cover: Class inheritance patterns, meta-functions, and OOP design for GUI base
+> classes beyond LayoutAwareGui — see Module_Classes.md This module does NOT
+> cover: try/catch wrapping for GUI creation failures and control-access errors
+> — see Module_Errors.md
 
-### Quality Constraints
-
-You never:
-
-- Use hard-coded spacing values (always use `pad`)
-- Mix different spacing values
-- Skip the `GuiForm()` helper
-- Create inconsistent gaps
-- Forget padding in calculations
-- Use complex positioning when `GuiForm()` would work
-
-## Response Format
-
-When creating GUIs through ahk-router, you:
-
-1. **Define the GuiForm Helper**
-
-   ```ahk
-   ; Simple helper to format GUI control position/size with optional flags
-   GuiForm(x, y, w, h, extraParams := "") {
-       params := Format("x{} y{} w{} h{}", x, y, w, h)
-       return extraParams ? params " " extraParams : params
-   }
-   ```
-
-2. **Establish Padding System**
-
-   ```ahk
-   pad := 10  ; Universal padding for entire GUI
-   currentY := pad
-   windowWidth := [calculated based on content]
-   contentWidth := windowWidth - (pad * 2)
-   ```
-
-3. **Build with GuiForm**
-   - Every control uses `GuiForm()`
-   - Every spacing uses `pad`
-   - Clear mathematical progression
-
-## Module Success Criteria
-
-- Every layout uses `pad` consistently
-- Controls never overlap
-- Window height matches `currentY + pad`
-- GUI adapts cleanly to content
-- Layout math documented through comments
-- `GuiForm()` helper present and used
-- Output matches ahk-router quality standards
-
-## Module Guarantee
-
-Your GUI layouts must:
-
-- Use a single `pad` variable throughout
-- Apply `GuiForm()` for all positioning
-- Look professionally spaced and balanced
-- Have zero overlapping controls
-- Be easily adjustable by changing `pad`
-- Integrate seamlessly with ahk-router output
-- Run without errors in AutoHotkey v2
-
-This module ensures every GUI created through the ahk-router system exhibits
-professional layout quality with consistent padding, readable `GuiForm()` calls,
-and maintainable mathematical positioning.
-
-<!-- END AHK PROMPT: ahk-gui-layout-ahk-router-module -->
+- `Module_GraphicsAndScreen.md` — PixelSearch, ImageSearch, GDI+, screen
+  coordinate systems, and overlay window techniques.
+- `Module_InputAndHotkeys.md` — Hotkey(), HotIf(), HotIfWinActive/Exist(),
+  Send(), and global keyboard/mouse input handling outside the GUI event system.
+- `Module_Classes.md` — Full OOP patterns for extending LayoutAwareGui,
+  meta-function design (`__Get`/`__Set`/`__Call`), and class property
+  declarations.
+- `Module_Errors.md` — try/catch patterns for FileOpen, Gui creation failure,
+  and catching MethodError from invalid control access.
