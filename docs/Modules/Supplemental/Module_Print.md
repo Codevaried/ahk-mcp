@@ -157,8 +157,7 @@ Artefacto:
 
 ## Dependencias de Print()
 
-`Print()` depende de `ToString()` y `_ToStringInternal()` (incluidas en el mismo
-archivo durante desarrollo):
+`Print()` depende de `utils/ToString.ahk` (módulo independiente reutilizable):
 
 - **`ToString(values*)`** — convierte cualquier valor a String (variadic,
   concatena)
@@ -167,6 +166,10 @@ archivo durante desarrollo):
 
 Soporte: String, Integer, Float, Array, Map, Func, Object (con `.ToString()`
 propio), `unset`.
+
+`ToString.ahk` es una primitiva sin dependencias — puede incluirse de forma
+independiente en cualquier módulo (`Logger`, `DUnit`, etc.) sin arrastrar
+`Print()`.
 
 ---
 
