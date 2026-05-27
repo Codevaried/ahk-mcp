@@ -42,38 +42,53 @@ Print(value?, level := "debug", title?, output := "debug", filePath := A_ScriptD
 | `"success"` | `{AHK.success}` | Verde brillante |
 | `"warning"` | `{AHK.wrn}`     | Amarillo        |
 | `"error"`   | `{AHK.err}`     | Rojo            |
-| `"fail"`    | `{AHK.fail}`    | Naranja         |
+| `"fail"`    | `{AHK.fail}`    | Rojo claro      |
+| `"clean"`   | `{AHK.clean}`   | Blanco (limpio) |
 
-Nivel desconocido → fallback a `{AHK.dbg}` sin crash.
+Nivel desconocido → fallback a `{AHK.dbg}` + warning interno en DebugView.
 
 ### Ejemplos de uso
 
 ```ahk
 Print("Iniciando módulo")
-; => {AHK.dbg} [Script.ahk:12] Iniciando módulo
+; => {AHK.dbg} Script.ahk:12  Iniciando módulo
 
 Print("Cargado OK", "success")
-; => {AHK.success} [Script.ahk:13] Cargado OK
+; => {AHK.success} Script.ahk:13  Cargado OK
 
 Print("Valor leído", "info", "Config")
-; => {AHK.inf} [Config] Valor leído
+; => {AHK.inf} Script.ahk:14 [Config] Valor leído
 
 Print("Falló conexión", "error", "DB")
-; => {AHK.err} [DB] Falló conexión
+; => {AHK.err} Script.ahk:15 [DB] Falló conexión
 
 Print([1, 2, 3], "debug", "Array")
-; => {AHK.dbg} [Array] [1, 2, 3]
+; => {AHK.dbg} Script.ahk:16 [Array] [1, 2, 3]
 
 Print("Guardar en log", "info", "Audit", "file")
-; => escribe en Print.log con timestamp
+; => escribe en Print.log: [2026-05-27 14:30:00] [INF] Script.ahk:17 [Audit] Guardar en log
 ```
 
-### Comportamiento del título
+### Comportamiento del título (v3.0)
+
+El **caller** (`archivo.ahk:línea`) siempre está presente — es independiente del
+`title`. El `title` es una etiqueta semántica opcional adicional.
 
 ```ahk
-Print("msg")               ; title = "Script.ahk:42"  (auto-capturado)
-Print("msg", "info", "X") ; title = "X"
-Print("msg", "info", "")  ; sin título
+Print("msg")               ; => "Script.ahk:42  msg"        (caller, sin title)
+Print("msg", "info", "X") ; => "Script.ahk:42 [X] msg"     (caller + title)
+Print("msg", "info", "")  ; => "Script.ahk:42  msg"        (caller, title vacío omitido)
+```
+
+### Sanitización anti-colisión (v3.0)
+
+Si el cuerpo o título contienen literales `{AHK.xxx}`, el punto se reemplaza por
+U+2024 (ONE DOT LEADER) antes de emitir. Visualmente idéntico, no activa
+filtros:
+
+```ahk
+Print("tiene {AHK.err} literal", "debug")
+; => {AHK.dbg} ... tiene {AHK·err} literal   (pintado GRIS, no rojo)
 ```
 
 ---
@@ -131,11 +146,12 @@ Líneas 24-63: 20 pares de color (bg/fg en COLORREF 0x00BBGGRR, hex sin ceros in
 ; Línea 4  → Exclude:   (vacío)             → no excluir nada
 ; Línea 5  → Filter 2:  *{AHK.pass}*        → verde lima (FF80)
 ; Línea 6  → Filter 3:  *{AHK.err}*         → rojo (FF)
-; Línea 7  → Filter 4:  *{AHK.fail}*        → naranja (80FF)
+; Línea 7  → Filter 4:  *{AHK.fail}*        → rojo claro (8080FF)
 ; Línea 8  → Filter 5:  *{AHK.wrn}*         → amarillo (FFFF)
 ; Línea 9  → Filter 6:  *{AHK.inf}*         → cyan (FFFF00)
 ; Línea 10 → Filter 7:  *{AHK.dbg}*         → gris (A0A0A0)
-; Líneas 11-23 → Filters 8-20: vacíos
+; Línea 11 → Filter 8:  *{AHK.clean}*       → blanco (FFFFFF)
+; Líneas 12-23 → Filters 9-20: vacíos
 ```
 
 Artefacto:
@@ -145,13 +161,13 @@ Artefacto:
 
 ## Print() vs Logger.ah2
 
-|               | `Print()`                                    | `Logger.ah2`                      |
-| ------------- | -------------------------------------------- | --------------------------------- |
-| **Propósito** | Debug en vivo                                | Logging persistente               |
-| **Destino**   | OutputDebug → DebugView                      | Archivo `.log` con rotación       |
-| **Cuándo**    | Durante desarrollo/testing                   | En producción y auditoría         |
-| **Niveles**   | `debug/info/pass/success/warning/error/fail` | `SUCCES/ERROR/WARNING/INFO/DEBUG` |
-| **Decisión**  | ✅ Conviven separados — propósitos distintos |                                   |
+|               | `Print()`                                          | `Logger.ah2`                      |
+| ------------- | -------------------------------------------------- | --------------------------------- |
+| **Propósito** | Debug en vivo                                      | Logging persistente               |
+| **Destino**   | OutputDebug → DebugView                            | Archivo `.log` con rotación       |
+| **Cuándo**    | Durante desarrollo/testing                         | En producción y auditoría         |
+| **Niveles**   | `debug/info/pass/success/warning/error/fail/clean` | `SUCCES/ERROR/WARNING/INFO/DEBUG` |
+| **Decisión**  | ✅ Conviven separados — propósitos distintos       |                                   |
 
 ---
 
