@@ -32,6 +32,66 @@
         "WH_KEYBOARD_LL",
         "windows10"
       ]
+    },
+    {
+      "id": "no-se-permite-espacio-entre-nombre-de-funcion-y-parentesis-d",
+      "category": "syntax",
+      "severity": "high",
+      "summary": "No se permite espacio entre nombre de función y paréntesis de llamada",
+      "rule": "En AHK v2, `funcName (args)` con espacio se interpreta como dos expresiones separadas (identificador + expresión entre paréntesis), no como llamada de función. El compilador reporta \"Expected N parameters, but got 1\". Aplica también a formateo en columnas tipo `Check     (\"label\", a, b)`. SIEMPRE pegar el `(` al nombre. La indentación con espacios entre args es válida (`func(a, b, c)`), solo no entre el nombre y el `(`.",
+      "bad": "Check     (\"retorno con titulo\", actual, expected)\nCheckMatch (\"contiene caller\", r, \"[Ctx]\")",
+      "good": "Check(\"retorno con titulo\", actual, expected)\nCheckMatch(\"contiene caller\", r, \"[Ctx]\")",
+      "discovered": "2026-05-27",
+      "context": "Print_test.ahk v3 — tests alineados en columnas con espacios para legibilidad rompían el parsing. Detectado por linter de extensión AHK de VS Code con diagnóstico \"Expected 3 parameters, but got 1\".",
+      "tags": ["function-call", "syntax", "whitespace", "parsing"]
+    },
+    {
+      "id": "built-in-matematicas-ln-sin-cos-sqrt-log-son-reservadas-como",
+      "category": "syntax",
+      "severity": "medium",
+      "summary": "Built-in matemáticas (Ln, Sin, Cos, Sqrt, Log...) son reservadas como funciones",
+      "rule": "AHK v2 reserva `Ln`, `Sin`, `Cos`, `Tan`, `ASin`, `ACos`, `ATan`, `Sqrt`, `Log`, `Exp`, `Abs`, `Round`, `Floor`, `Ceil`, `Min`, `Max`, `Mod`, etc. como funciones built-in. No pueden usarse como nombres de variable LValue (target de asignación o `&out-var`). El error típico es \"This Func cannot be used as an output variable\" cuando aparecen en posiciones como `for ln in ...` o `RegExMatch(s, \"...\", &ln)`. Renombrar a `line`, `idx`, `result`, etc.",
+      "bad": "for ln in StrSplit(FileRead(logPath), \"`n\")\n    if (Trim(ln) != \"\")\n        Print(\"  \" ln, \"debug\", \"\")",
+      "good": "for line in StrSplit(FileRead(logPath), \"`n\")\n    if (Trim(line) != \"\")\n        Print(\"  \" line, \"debug\", \"\")",
+      "discovered": "2026-05-27",
+      "context": "Print_sandbox.ahk — usar `ln` como variable de loop para \"line\" colisionaba con la función matemática `Ln()` (logaritmo natural). Error de runtime: \"This Func cannot be used as an output variable\".",
+      "tags": ["builtin", "math", "reserved-names", "variable-naming", "loop"]
+    },
+    {
+      "id": "no-puede-usarse-como-statement-de-ejecucion-condicional",
+      "category": "flow",
+      "severity": "medium",
+      "summary": "&& no puede usarse como statement de ejecución condicional",
+      "rule": "En AHK v2, `&&` es estrictamente operador booleano de expresión, NO control flow tipo \"short-circuit evaluation as statement\" (como JS/C). Escribir `cond && doSomething()` en línea propia da error de parser: \"Unexpected '&&'\" / \"Missing operand\". Usar siempre `if cond` con bloque o línea siguiente. La forma ternaria-acción `cond ? doSomething() : 0` SÍ es válida como expression-statement.",
+      "bad": "debugMode := true\ndebugMode && Print(\"modo debug activo\", \"debug\", \"Guard\")",
+      "good": "debugMode := true\nif debugMode\n    Print(\"modo debug activo\", \"debug\", \"Guard\")\n\n; Alternativa con ternario (válida como expression-statement):\ndebugMode ? Print(\"modo debug activo\", \"debug\", \"Guard\") : 0",
+      "discovered": "2026-05-27",
+      "context": "Print_sandbox.ahk patrón guard estilo JS. AHK v2 lo rechaza con \"Unexpected '&&'\" en el parser, columna del &&.",
+      "tags": ["operators", "control-flow", "short-circuit", "guard-pattern"]
+    },
+    {
+      "id": "static-map-con-closures-congela-locals-de-la-primera-invocac",
+      "category": "performance",
+      "severity": "high",
+      "summary": "static Map con closures congela locals de la PRIMERA invocación",
+      "rule": "Cuando un Map o cualquier estructura static almacena referencias a nested functions que CAPTURAN variables locales del outer scope (closures), el static se inicializa UNA SOLA VEZ — y las funciones nested quedan ligadas al stack frame de la PRIMERA llamada. Llamadas posteriores ejecutan esas funciones con las variables stale. Síntoma: el módulo \"funciona\" la primera llamada y devuelve datos congelados/erróneos en sucesivas. SOLUCIÓN: si las nested funcs son closures (referencian outer locals), el Map/contenedor NO puede ser static — debe reconstruirse por llamada. Si son free functions (no usan outer locals), static es seguro y eficiente.",
+      "bad": "Print(value?, level := \"debug\", title := \"\") {\n    _OutputDebug() {\n        OutputDebug(strValue)  ; <- captura strValue (outer local) = CLOSURE\n    }\n    ; BUG: static congela el closure de la 1ª invocación\n    static handlers := Map(\"debug\", _OutputDebug)\n    strValue := ToString(value)\n    handlers[\"debug\"].Call()  ; siempre usa el strValue de la 1ª llamada\n}",
+      "good": "Print(value?, level := \"debug\", title := \"\") {\n    _OutputDebug() {\n        OutputDebug(strValue)  ; closure de outer locals\n    }\n    ; OK: handlers se reconstruye por llamada — cada closure fresco\n    handlers := Map(\"debug\", _OutputDebug)\n    strValue := ToString(value)\n    handlers[\"debug\"].Call()\n}\n\n; Las Map de datos puros (sin closures) SÍ pueden ser static:\nstatic levelPrefixes := Map(\"debug\", \"{AHK.dbg} \", \"info\", \"{AHK.inf} \")",
+      "discovered": "2026-05-27",
+      "context": "Print.ahk v3 — intento de optimizar haciendo `static handlers := Map(...)` con 3 nested functions que capturaban strValue/strTitle/callerInfo. El bug habría dejado todas las llamadas a partir de la 2ª usando los datos de la 1ª. Detectado por análisis antes de probar.",
+      "tags": ["static", "closures", "nested-functions", "map", "trap"]
+    },
+    {
+      "id": "qe-en-pcre-se-rompe-si-el-contenido-literal-incluye-e",
+      "category": "other",
+      "severity": "medium",
+      "summary": "\\Q...\\E en PCRE se rompe si el contenido literal incluye \\E",
+      "rule": "El metaescape `\\Q...\\E` de PCRE delimita una región literal, pero CIERRA al primer `\\E` que encuentre — incluso si está DENTRO del contenido a citar. En Windows es común que paths como `C:\\Users\\Eloy\\...` contengan `\\E` (de `\\Eloy`) y el `\\Q\\E` se trunque prematuramente, dejando el resto del path sin escapar. Si tras `\\E` viene `\\L` (de `\\Lib`), PCRE lanza error 37: \"this version does not support \\L, \\l, \\N{name}, \\U, or \\u\". SOLUCIÓN: NO usar `\\Q...\\E` cuando el contenido es dinámico/no-controlado. Escapar manualmente con `StrReplace`: backslash → `\\\\`, punto → `\\.`, etc.",
+      "bad": "; PCRE error 37 si path contiene \\E (ej: C:\\Users\\Eloy\\Lib\\)\nWhile pos := RegExMatch(raw, \"im)^---- \\Q\" filePath \"\\E\\s+([\\w\\W]*?)\\n---- \", &m, pos)",
+      "good": "; Escape manual robusto ante cualquier contenido\nescaped := StrReplace(StrReplace(filePath, \"\\\", \"\\\\\"), \".\", \"\\.\")\nWhile pos := RegExMatch(raw, \"im)^---- \" escaped \"\\s+([\\w\\W]*?)\\n---- \", &m, pos)",
+      "discovered": "2026-05-27",
+      "context": "DUnit.ahk v2.1 — implementación de coverage tracking via ListLines buffer. El path del archivo a buscar contenía `C:\\Users\\Eloy\\` y rompía el regex con error PCRE 37. Detectado al ejecutar ToString_DUnit_test.ahk por primera vez con coverage habilitado.",
+      "tags": ["regex", "pcre", "escape", "windows-paths", "RegExMatch"]
     }
   ]
 }
