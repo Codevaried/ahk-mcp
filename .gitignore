@@ -152,8 +152,16 @@ dist.backup-*/
 .specify/specs/*-wip.md
 
 # Spec Kit - Archive remains in git
-# .specify/archive/ is tracked for historical reference.mcp.json
+# .specify/archive/ is tracked for historical reference
 memories.md
+
+# pnpm — archivos locales (upstream usa npm nativo)
+pnpm-lock.yaml
+pnpm-workspace.yaml
+
+# MCP — config local de maquina (rutas absolutas, no compartir)
+# Copia .mcp.json.example -> .mcp.json y ajusta las rutas a tu entorno
+.mcp.json
 
 # Claude Code — local settings (personal, no compartir)
 .claude/settings.local.json
