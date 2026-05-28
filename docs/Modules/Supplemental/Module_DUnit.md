@@ -43,15 +43,15 @@ Ejecuta todos los métodos `Test_*` en las clases proporcionadas.
   errors,      ; tests fallados
   time,        ; ms totales
   output,      ; string completo del output (igual que portapapeles si CopyOutput)
-  opc: { failFast, verbose, coverage, fileOutput, logFile },
+  opc: { failFast, verbose, coverage, fileOutput, logFile, logRealtime },
   coverage: Map(className -> { pct, file, executed, total }),
   classTests: { successes[], errors[], notEvaluated[], total[] }
 }
 ```
 
-`opc.logFile` contiene la ruta efectiva usada (con el default aplicado si la
-ruta estaba vacía al llamar a `RunTests()`), o `""` si `FileOutput` estaba
-desactivado.
+`opc.logFile` contiene la ruta efectiva usada por `+L` o `+LR` (con el default
+`A_ScriptDir "\DUnit.log"` aplicado si estaba vacía). Es `""` si ambas opciones
+de log estaban desactivadas.
 
 ---
 
@@ -118,26 +118,48 @@ class Test_MiModulo {
 ## Opciones — `DUnit.SetOptions()`
 
 ```ahk
-DUnit.SetOptions("[+/-][V|F|C|Cov|L] ...", logFile?)
+DUnit.SetOptions("[+/-][V|F|C|Cov|L|LR] ...", logFile?)
 ```
 
-| Flag               | Alias  | Default | Descripción                                                |
-| ------------------ | ------ | ------- | ---------------------------------------------------------- |
-| `V` / `Verbose`    | `+V`   | off     | Imprime también los tests exitosos                         |
-| `F` / `FailFast`   | `+F`   | off     | Detiene al primer fallo                                    |
-| `C` / `CopyOutput` | `+C`   | on      | Copia output completo al portapapeles al final             |
-| `Cov` / `Coverage` | `+Cov` | off     | Calcula cobertura de líneas del módulo bajo prueba         |
-| `L` / `LogFile`    | `+L`   | off     | Vuelca output completo a archivo (overwrite por ejecución) |
+| Flag               | Alias  | Default | Descripción                                                                 |
+| ------------------ | ------ | ------- | --------------------------------------------------------------------------- |
+| `V` / `Verbose`    | `+V`   | off     | Imprime también los tests exitosos                                          |
+| `F` / `FailFast`   | `+F`   | off     | Detiene al primer fallo                                                     |
+| `C` / `CopyOutput` | `+C`   | on      | Copia output completo al portapapeles al final                              |
+| `Cov` / `Coverage` | `+Cov` | off     | Calcula cobertura de líneas del módulo bajo prueba                          |
+| `L` / `LogFile`    | `+L`   | off     | Vuelca output completo a archivo al terminar, formato plano                 |
+| `LR` / `LogRT`     | `+LR`  | off     | **Recomendado.** Escribe línea a línea en tiempo real con timestamp y nivel |
 
-El segundo parámetro `logFile?` fija la ruta del archivo cuando se activa `+L`.
-Si se omite, `RunTests()` usa `A_ScriptDir "\DUnit.log"` como ruta por defecto.
+El segundo parámetro `logFile?` fija la ruta del archivo (compartida por `+L` y
+`+LR`). Si se omite, `RunTests()` usa `A_ScriptDir "\DUnit.log"` por defecto.
 
 ```ahk
-DUnit.SetOptions("+V +Cov")                  ; verbose + cobertura
-DUnit.SetOptions("-F -C")                    ; sin failFast, sin portapapeles
-DUnit.SetOptions("+L", A_ScriptDir "\out.log")  ; FileOutput con ruta explícita
-DUnit.SetOptions("+L")                       ; FileOutput con ruta por defecto
-DUnit.SetOptions()                           ; reset a defaults (L=off)
+DUnit.SetOptions("+V +Cov")                      ; verbose + cobertura
+DUnit.SetOptions("-F -C")                        ; sin failFast, sin portapapeles
+DUnit.SetOptions("+LR", A_ScriptDir "\out.log")  ; log realtime ← recomendado
+DUnit.SetOptions("+L",  A_ScriptDir "\out.log")  ; log batch al final
+DUnit.SetOptions()                               ; reset a defaults
+```
+
+### `+L` vs `+LR` — cuándo usar cada uno
+
+| Situación                                       | Opción    |
+| ----------------------------------------------- | --------- |
+| Iteración activa, diagnóstico de crashes        | **`+LR`** |
+| El script crashea y el log queda vacío con `+L` | **`+LR`** |
+| Solo archivar el resultado post-mortem          | `+L`      |
+| Overhead mínimo en suites muy grandes           | `+L`      |
+
+**`+LR` escribe cada línea en el momento** — si el script crashea a mitad, el
+log contiene todo lo ocurrido hasta ese punto. `+L` escribe en bloque al final y
+pierde toda la información si hay un crash.
+
+**Formato `+LR`** (3 campos tab-separados):
+
+```
+22:08:38.123	{AHK.inf}      DUnit.ahk:167 Iniciando pruebas: Test_MiModulo
+22:08:38.135	{AHK.pass}     DUnit.ahk:167 Test_CasoBasico
+22:08:38.140	{AHK.success}  DUnit.ahk:167 Resultados Test_MiModulo: 3 pass, 0 fail.
 ```
 
 ---
@@ -208,7 +230,8 @@ Ver [`Module_Print.md`](Module_Print.md) para setup de DebugView.
 #Include "..\Print.ahk"
 #Include "..\DUnit.ahk"
 
-DUnit.SetOptions("+V +Cov")
+; +LR: log realtime con timestamp y nivel — recomendado para iteración y debug de crashes
+DUnit.SetOptions("+V +Cov +LR", A_ScriptDir "\MiModulo_test.log")
 
 ; ---- clase acumuladora de cobertura (opcional) ----
 class Test_MI_All {
@@ -253,6 +276,9 @@ requiere herramienta especializada.
    - Busca `PASS` / `FAIL` / `errors: N` en el output
    - Busca líneas de cobertura `→ XX.X%`
 4. El agente ajusta el código según los fallos detectados y repite
+
+**Consejo para iteración:** activar `+LR` (log realtime) además de `+V` permite
+leer el `.log` generado si el script crashea antes de mostrar el resumen final.
 
 **Lo que el agente debe saber interpretar en el output:**
 
