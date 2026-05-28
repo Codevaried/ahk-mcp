@@ -43,11 +43,15 @@ Ejecuta todos los métodos `Test_*` en las clases proporcionadas.
   errors,      ; tests fallados
   time,        ; ms totales
   output,      ; string completo del output (igual que portapapeles si CopyOutput)
-  opc: { failFast, verbose, coverage },
+  opc: { failFast, verbose, coverage, fileOutput, logFile },
   coverage: Map(className -> { pct, file, executed, total }),
   classTests: { successes[], errors[], notEvaluated[], total[] }
 }
 ```
+
+`opc.logFile` contiene la ruta efectiva usada (con el default aplicado si la
+ruta estaba vacía al llamar a `RunTests()`), o `""` si `FileOutput` estaba
+desactivado.
 
 ---
 
@@ -114,20 +118,26 @@ class Test_MiModulo {
 ## Opciones — `DUnit.SetOptions()`
 
 ```ahk
-DUnit.SetOptions("[+/-][V|F|C|Cov] ...")
+DUnit.SetOptions("[+/-][V|F|C|Cov|L] ...", logFile?)
 ```
 
-| Flag               | Alias  | Default | Descripción                                        |
-| ------------------ | ------ | ------- | -------------------------------------------------- |
-| `V` / `Verbose`    | `+V`   | off     | Imprime también los tests exitosos                 |
-| `F` / `FailFast`   | `+F`   | off     | Detiene al primer fallo                            |
-| `C` / `CopyOutput` | `+C`   | on      | Copia output completo al portapapeles al final     |
-| `Cov` / `Coverage` | `+Cov` | off     | Calcula cobertura de líneas del módulo bajo prueba |
+| Flag               | Alias  | Default | Descripción                                                |
+| ------------------ | ------ | ------- | ---------------------------------------------------------- |
+| `V` / `Verbose`    | `+V`   | off     | Imprime también los tests exitosos                         |
+| `F` / `FailFast`   | `+F`   | off     | Detiene al primer fallo                                    |
+| `C` / `CopyOutput` | `+C`   | on      | Copia output completo al portapapeles al final             |
+| `Cov` / `Coverage` | `+Cov` | off     | Calcula cobertura de líneas del módulo bajo prueba         |
+| `L` / `LogFile`    | `+L`   | off     | Vuelca output completo a archivo (overwrite por ejecución) |
+
+El segundo parámetro `logFile?` fija la ruta del archivo cuando se activa `+L`.
+Si se omite, `RunTests()` usa `A_ScriptDir "\DUnit.log"` como ruta por defecto.
 
 ```ahk
-DUnit.SetOptions("+V +Cov")    ; verbose + cobertura
-DUnit.SetOptions("-F -C")      ; sin failFast, sin portapapeles
-DUnit.SetOptions()             ; reset a defaults
+DUnit.SetOptions("+V +Cov")                  ; verbose + cobertura
+DUnit.SetOptions("-F -C")                    ; sin failFast, sin portapapeles
+DUnit.SetOptions("+L", A_ScriptDir "\out.log")  ; FileOutput con ruta explícita
+DUnit.SetOptions("+L")                       ; FileOutput con ruta por defecto
+DUnit.SetOptions()                           ; reset a defaults (L=off)
 ```
 
 ---
