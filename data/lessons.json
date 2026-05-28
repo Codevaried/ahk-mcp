@@ -92,6 +92,75 @@
       "discovered": "2026-05-27",
       "context": "DUnit.ahk v2.1 — implementación de coverage tracking via ListLines buffer. El path del archivo a buscar contenía `C:\\Users\\Eloy\\` y rompía el regex con error PCRE 37. Detectado al ejecutar ToString_DUnit_test.ahk por primera vez con coverage habilitado.",
       "tags": ["regex", "pcre", "escape", "windows-paths", "RegExMatch"]
+    },
+    {
+      "id": "defineprop-con-static-method-referencia-consume-el-primer-ar",
+      "category": "gui",
+      "severity": "high",
+      "summary": "DefineProp con static method referencia consume el primer arg como `this`",
+      "rule": "Al usar `Gui.Prototype.DefineProp(\"X\", { Call: MyClass._StaticMethod })`, AHK envuelve el static method como BoundMethod usando MyClass como `this` implícito. Cuando se invoca `gui.X()`, el primer parámetro (`g` = la instancia Gui) se convierte en `this` del BoundMethod y el parámetro `g` declarado queda sin valor → \"Missing a required parameter\". SOLUCIÓN: siempre usar una lambda wrapper: `{ Call: (g) => MyClass._StaticMethod(g) }`. Esto aísla `g` correctamente sin importar cómo AHK envuelva el callable.",
+      "bad": "Gui.Prototype.DefineProp(\"DarkMode\", { Call: CustomGUI._GuiDarkMode })\n; _GuiDarkMode(g) → g nunca recibe valor → \"Missing a required parameter\"",
+      "good": "Gui.Prototype.DefineProp(\"DarkMode\", { Call: (g) => CustomGUI._GuiDarkMode(g) })\n; Con parámetros opcionales:\nGui.Prototype.DefineProp(\"ShowPos\", { Call: (g, Pos := \"Center\") => CustomGUI._GuiShowPos(g, Pos) })",
+      "discovered": "2026-05-28",
+      "context": "Remasterización CustomGUI.ahk v1.0 — _RegisterGuiExtensions usaba static methods directamente en Call. 15 tests fallaban con \"Missing a required parameter\" en CustomGUI.ahk:394.",
+      "tags": [
+        "DefineProp",
+        "Prototype",
+        "static-method",
+        "BoundMethod",
+        "lambda",
+        "gui-extension"
+      ]
+    },
+    {
+      "id": "mapcasesense-debe-asignarse-antes-de-poblar-el-map-no-despue",
+      "category": "syntax",
+      "severity": "high",
+      "summary": "Map().CaseSense debe asignarse ANTES de poblar el Map, no después",
+      "rule": "En AHK v2.0.26+, cambiar `CaseSense` en un Map ya poblado lanza \"Map must be empty\". La propiedad solo puede modificarse cuando el Map no tiene entradas. SOLUCIÓN: crear el Map vacío, asignar CaseSense, y luego añadir las entradas una a una con `map[key] := val` o usar el constructor si no se necesita CaseSense personalizado.",
+      "bad": "positions := Map(\"Top\", \"xCenter y10\", \"Center\", \"xCenter yCenter\")\npositions.CaseSense := 0  ; ← lanza \"Map must be empty\"",
+      "good": "positions := Map()\npositions.CaseSense := 0\npositions[\"Top\"]    := \"xCenter y10\"\npositions[\"Center\"] := \"xCenter yCenter\"",
+      "discovered": "2026-05-28",
+      "context": "Remasterización CustomGUI.ahk v1.0 — _GuiShowPos construía el Map con literales y luego asignaba CaseSense. Lanzaba \"Map must be empty\" en AHK v2.0.26. 3 tests fallaban en Test_GuiExtensions.",
+      "tags": ["Map", "CaseSense", "runtime-error", "initialization-order"]
+    },
+    {
+      "id": "guibackcolor-getter-devuelve-string-hex-sin-prefix-ej-171717",
+      "category": "gui",
+      "severity": "medium",
+      "summary": "Gui.BackColor getter devuelve String hex sin prefix (ej. \"171717\"), no Integer",
+      "rule": "Aunque se asigne un color como integer hex (`g.BackColor := 0x171717`), el getter `g.BackColor` devuelve un String en formato hex sin prefix \"0x\" (ej. `\"171717\"` o `\"FFFFFF\"`). La doc oficial dice \"integer color value\" pero AHK v2.0.26 retorna String. Comparar siempre contra el string hex: `g.BackColor = \"171717\"`. Asignar también como string hex `\"171717\"` es equivalente a integer, pero el getter siempre retorna String.",
+      "bad": "g.BackColor := 0x171717\nDUnit.Equal(g.BackColor, 0x171717)   ; falla — compara String \"171717\" vs Integer 1512215\nDUnit.Equal(g.BackColor, \"171717\")   ; falla con DUnit.Equal por coerción \"171717\"→171717 ≠ 1512215",
+      "good": "g.BackColor := 0x171717\nDUnit.StrictEqual(g.BackColor, \"171717\")   ; OK — String \"171717\"\n\n; Al asignar, ambas formas son equivalentes visualmente:\ng.BackColor := 0x171717   ; integer\ng.BackColor := \"171717\"   ; string hex sin prefix — mismo resultado",
+      "discovered": "2026-05-28",
+      "context": "Remasterización CustomGUI.ahk v1.0 — tests Test_DarkMode_applies_backcolor y Test_LightMode_applies_backcolor fallaban. Print diagnóstico reveló Type=String RAW='171717'.",
+      "tags": [
+        "Gui",
+        "BackColor",
+        "color",
+        "getter",
+        "string-vs-integer",
+        "AHK-v2.0.26"
+      ]
+    },
+    {
+      "id": "windowsahk-legacy-lib-incluye-customizedgui-internamente-dob",
+      "category": "other",
+      "severity": "medium",
+      "summary": "Windows.ahk (legacy lib) incluye customizedGUI internamente — doble-include al migrar",
+      "rule": "El módulo legacy `Lib/lib/Windows.ahk` tiene `#Include &lt;lib/customizedGUI&gt;` en su línea 3. Si el caller ya carga la nueva versión de CustomGUI antes de incluir Windows.ahk, AHK lanza \"This class declaration conflicts with an existing Class\" en customizedGUI.ahk:230. SOLUCIÓN: comentar el include en Windows.ahk y añadir nota de que CustomGUI se carga externamente. Aplica a cualquier lib legacy que asuma ser el único punto de carga de una dependencia compartida.",
+      "bad": "; main.ahk\n#Include codevaried/ui/CustomGUI.ahk   ; carga clase CustomGUI\n#Include &lt;lib\\Windows&gt;                 ; Windows.ahk internamente hace #Include &lt;lib/customizedGUI&gt;\n; → Error: \"This class declaration conflicts with an existing Class\" en customizedGUI.ahk:230",
+      "good": "; Windows.ahk — comentar el include interno:\n; CustomGUI se carga externamente por el caller (AutoKey/main.ahk).\n; #Include &lt;lib/customizedGUI&gt;\n\n; main.ahk — solo un punto de carga:\n#Include codevaried/ui/CustomGUI.ahk\n#Include &lt;lib\\Windows&gt;",
+      "discovered": "2026-05-28",
+      "context": "Migración AutoKey/main.ahk a CustomGUI v1.0 — al activar el nuevo #Include, AutoKey crasheaba al cargar. Windows.ahk:3 tenía su propio #Include &lt;lib/customizedGUI&gt; que declaraba class CustomGUI por segunda vez.",
+      "tags": [
+        "include",
+        "double-include",
+        "class-conflict",
+        "migration",
+        "Windows.ahk",
+        "CustomGUI"
+      ]
     }
   ]
 }
