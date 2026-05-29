@@ -161,6 +161,81 @@
         "Windows.ahk",
         "CustomGUI"
       ]
+    },
+    {
+      "id": "mapdelete-lanza-error-si-la-clave-no-existe-siempre-usar-has",
+      "category": "class",
+      "severity": "high",
+      "summary": "Map.Delete() lanza error si la clave no existe — siempre usar Has() guard",
+      "rule": "En AHK v2, `Map.Delete(key)` lanza \"Item has no value\" si la clave no existe en el mapa. A diferencia de otros lenguajes donde delete es idempotente, aquí es fatal. Siempre preceder con `if map.Has(key)` antes de `map.Delete(key)`, especialmente en rutas de cleanup que pueden ejecutarse antes de que la clave se haya insertado.",
+      "bad": "WindowInfo._instances.Delete(this.ID)   ; lanza si ID aún no fue añadido",
+      "good": "if WindowInfo._instances.Has(this.ID)\n    WindowInfo._instances.Delete(this.ID)",
+      "discovered": "2026-05-29",
+      "context": "WindowInfo.ahk — _Close() llamado durante construcción antes de que _instances[this.ID] existiera. Map.Delete() lanzó \"Item has no value: 9569416\".",
+      "tags": ["Map", "Delete", "Has", "guard", "cleanup", "singleton"]
+    },
+    {
+      "id": "onmessage-handler-registrado-en-build-puede-dispararse-duran",
+      "category": "gui",
+      "severity": "high",
+      "summary": "OnMessage handler registrado en _Build() puede dispararse durante g.Show() antes de que el objeto esté inicializado",
+      "rule": "Si se registra un OnMessage handler (p.ej. WM_ACTIVATE 0x0006) dentro de _Build(), el handler puede dispararse síncronamente durante g.Show() cuando ciertas ventanas (topmost, DebugView) roban el foco inmediatamente. Si el handler llama a _Close() y _Close() accede a estructuras pobladas DESPUÉS de _Build() (como _instances), el estado es inconsistente. SOLUCIÓN: registrar OnMessage siempre DESPUÉS de que toda la inicialización del objeto esté completa, nunca dentro del método que llama a Show().",
+      "bad": "; En _Build() / _SetupClose() — PELIGROSO\n_SetupClose() {\n    ...\n    OnMessage(0x0006, this._OnWmActivate.Bind(this))  ; registrado antes de Show()\n}\n; _Build() termina con g.Show() → WM_ACTIVATE puede disparar _Close()\n; antes de que __New() registre la instancia en _instances",
+      "good": "; En __New(), DESPUÉS de _Build() y de poblar _instances\n__New(...) {\n    this._Build()                           ; Show() ocurre aquí\n    _instances[this.ID] := this             ; primero registrar en mapa\n    if this._autoClose\n        this._RegisterAutoClose()           ; LUEGO activar el handler\n}",
+      "discovered": "2026-05-29",
+      "context": "WindowInfo.ahk v1.2 — autoClose con WM_ACTIVATE registrado en _SetupClose() dentro de _Build(). En DebugView (ventana topmost), g.Show() disparaba WM_ACTIVATE(WA_INACTIVE) síncronamente → _Close() → Map.Delete() antes de que _instances tuviera la clave.",
+      "tags": [
+        "OnMessage",
+        "WM_ACTIVATE",
+        "constructor",
+        "race-condition",
+        "Show",
+        "autoClose",
+        "singleton"
+      ]
+    },
+    {
+      "id": "inputhook-v-mode-no-llama-onkeydown-para-backspace-sin-keyop",
+      "category": "hotstring",
+      "severity": "high",
+      "summary": "InputHook V-mode no llama OnKeyDown para Backspace sin KeyOpt explícito",
+      "rule": "En InputHook con opción \"V\" (visible), la tecla Backspace recibe tratamiento especial interno — modifica el buffer de caracteres recopilados del hook y puede NO disparar OnKeyDown. Para garantizar la notificación usar `ih.KeyOpt(\"{Backspace}\", \"N\")` antes de `ih.Start()`. Sin esto, backspace se procesa silenciosamente y cualquier lógica en OnKeyDown para VK 8 nunca se ejecuta.",
+      "bad": "ih := InputHook(\"V\")\nih.OnKeyDown := MyHandler   ; nunca se llama para Backspace\nih.Start()",
+      "good": "ih := InputHook(\"V\")\nih.OnKeyDown := MyHandler\nih.KeyOpt(\"{Backspace}\", \"N\")   ; fuerza notificación para Backspace\nih.Start()",
+      "discovered": "2026-05-29",
+      "context": "HotstringPreview.ahk — el preview no se cancelaba al pulsar Backspace porque OnKeyDown nunca recibía VK 8 en V-mode.",
+      "tags": ["InputHook", "V-mode", "Backspace", "OnKeyDown", "KeyOpt"]
+    },
+    {
+      "id": "sendinput-send-por-defecto-en-v2-bypassa-inputhook-no-hay-re",
+      "category": "hotstring",
+      "severity": "medium",
+      "summary": "SendInput (Send por defecto en v2) bypassa InputHook — no hay re-entrada al enviar desde callbacks",
+      "rule": "En AHK v2, `Send()` usa SendInput por defecto. SendInput inyecta keystrokes directamente en la cola de input del sistema, bypassando el keyboard hook que InputHook usa internamente. Esto significa que dentro de un callback de InputHook (OnChar, OnKeyDown) se puede llamar a `Send()` libremente sin riesgo de que los caracteres enviados vuelvan a activar el OnChar/OnKeyDown del mismo hook. No hay bucle de re-entrada.",
+      "bad": "; Miedo incorrecto: pensar que Send() dentro de un callback de InputHook\n; causará que los caracteres enviados activen de nuevo OnChar\nstatic _Confirm() {\n    this._hook.Stop()       ; parar hook \"para evitar re-entrada\" — innecesario\n    Send(\"{BS 3}\")\n    Send(\"valor\")\n    this._hook.Start()      ; reiniciar — también innecesario\n}",
+      "good": "; Send (SendInput) bypassa el hook — no hace falta parar/reiniciar\nstatic _Confirm() {\n    Send(\"{BS 3}\")    ; no activa OnKeyDown del hook activo\n    Send(\"valor\")     ; no activa OnChar del hook activo\n}",
+      "discovered": "2026-05-29",
+      "context": "HotstringPreview.ahk — al implementar _Confirm() se verificó que Send() dentro de callbacks no provoca re-entrada, simplificando el diseño.",
+      "tags": [
+        "InputHook",
+        "SendInput",
+        "Send",
+        "callback",
+        "re-entry",
+        "bypass"
+      ]
+    },
+    {
+      "id": "hotif-puede-evaluar-propiedades-estaticas-de-clases-para-hot",
+      "category": "hotkey",
+      "severity": "medium",
+      "summary": "#HotIf puede evaluar propiedades estáticas de clases para hotkeys condicionales",
+      "rule": "`#HotIf expr` evalúa la expresión en el contexto global del script cuando un hotkey está a punto de dispararse. Las propiedades estáticas de clases son variables globales accesibles en ese contexto. Esto permite usar el estado interno de una clase como condición sin necesitar una función wrapper. La clase debe estar definida (via #Include) antes de que el hotkey se evalúe — es decir, antes del primer disparo, no necesariamente antes de la directiva #HotIf en el código.",
+      "bad": "; Workaround innecesario con función global\n_IsAwaiting() => HotstringPreview._awaitingConfirm\n#HotIf _IsAwaiting()\nSpace::HotstringPreview._Confirm()",
+      "good": "; Acceso directo a propiedad estática — funciona sin wrapper\n#HotIf HotstringPreview._awaitingConfirm\nSpace:: HotstringPreview._Confirm()\nEnter:: HotstringPreview._Confirm()\nEscape::HotstringPreview._Cancel()\n#HotIf",
+      "discovered": "2026-05-29",
+      "context": "HotstringPreview.ahk — los hotkeys Space/Enter/Esc para confirmar preview se activan solo cuando _awaitingConfirm es true, sin polling ni función intermediaria.",
+      "tags": ["HotIf", "static", "class", "conditional-hotkey", "property"]
     }
   ]
 }
